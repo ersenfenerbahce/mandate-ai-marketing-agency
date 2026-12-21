@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MANDATE — CEO-Commanded $0 AI Marketing Agency</title>
+  <title>MANDATE — Independent CEO-Commanded $0 AI Marketing Agency</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%23141412'/%3E%3Ctext x='50%25' y='68%25' text-anchor='middle' fill='%23FAF8F3' font-family='Georgia,serif' font-size='22'%3EM%3C/text%3E%3C/svg%3E" />
-  <meta name="description" content="Zero-cost AI marketing agency command center where specialized agents pitch social posts, TikTok/YouTube promo videos, and growth ideas in deal-based meetings awaiting CEO approval." />
+  <meta name="description" content="Independent full-service AI digital marketing agency (6 departments, 18 AI agent roles) run under CEO command with parallel 4-client pods, GEO/SEO, PR, influencer meeting schedules, and 9:16 TikTok/YouTube MP4 rendering at $0 agency cost." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -18,7 +18,7 @@
       <div class="brand-mark" aria-hidden="true">M</div>
       <div>
         <div class="brand-title">MANDATE</div>
-        <div class="brand-subtitle">AI Marketing Agency &middot; CEO Command Authority</div>
+        <div class="brand-subtitle">Independent AI Marketing Agency &middot; 6 Depts &middot; 18 AI Agents</div>
       </div>
     </div>
 
@@ -30,28 +30,33 @@
         </div>
         <div class="telemetry-divider"></div>
         <div class="telemetry-item">
+          <span class="telemetry-label">CLIENT PODS</span>
+          <span class="mono-val" id="global-pods-badge">0 / 4</span>
+        </div>
+        <div class="telemetry-divider"></div>
+        <div class="telemetry-item">
           <span class="telemetry-label">ENGINE</span>
           <span class="mono-val" id="global-provider-badge">STUDIO $0</span>
         </div>
         <div class="telemetry-divider"></div>
         <div class="telemetry-item">
-          <span class="telemetry-label">TOTAL SPEND</span>
+          <span class="telemetry-label">AGENCY COST</span>
           <span class="mono-val cost-zero" id="global-cost-badge">$0.00</span>
         </div>
       </div>
 
-      <button type="button" class="btn btn-kill" id="btn-kill-switch" title="Immediately halt all agents and pause active campaigns">
+      <button type="button" class="btn btn-kill" id="btn-kill-switch" title="Immediately halt all 6 departments and pause active client campaigns">
         HALT ALL OPERATIONS
       </button>
     </div>
   </header>
 
-  <!-- Frozen Alert Banner (shown only when CEO Kill Switch is engaged) -->
+  <!-- Frozen Alert Banner -->
   <div class="frozen-banner hidden" id="frozen-banner" role="alert">
     <div class="frozen-banner-inner">
       <div>
         <strong>CEO KILL SWITCH ENGAGED.</strong>
-        <span id="frozen-reason-text">All agent runs, approvals, and outbound dispatches are halted until you resume command.</span>
+        <span id="frozen-reason-text">All 18 AI agents and active client campaigns are halted until you resume command.</span>
       </div>
       <button type="button" class="btn btn-resume" id="btn-resume-banner">Resume Operations</button>
     </div>
@@ -62,17 +67,21 @@
     <!-- Left Navigation Rail -->
     <aside class="sidebar" aria-label="Agency Navigation">
       <button type="button" class="btn btn-primary btn-full" id="btn-open-new-deal">
-        + Log Signed Deal
+        + Onboard Client Company
       </button>
 
       <nav class="nav-list">
         <button type="button" class="nav-item active" data-view="pipeline" id="nav-pipeline">
-          <span>Deal Pipeline</span>
+          <span>Client Portfolio</span>
           <span class="nav-count" id="count-deals">0</span>
         </button>
         <button type="button" class="nav-item" data-view="meeting" id="nav-meeting">
           <span>Deal Meeting Room</span>
           <span class="nav-count nav-count-amber" id="count-pending">0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="orgchart" id="nav-orgchart">
+          <span>Agency Org Chart</span>
+          <span class="nav-count">19</span>
         </button>
         <button type="button" class="nav-item" data-view="queue" id="nav-queue">
           <span>Active Queue</span>
@@ -82,36 +91,52 @@
           <span>Command Ledger</span>
         </button>
         <button type="button" class="nav-item" data-view="config" id="nav-config">
-          <span>$0 Stack &amp; Agents</span>
+          <span>$0 Stack &amp; Keys</span>
         </button>
       </nav>
 
       <div class="sidebar-footer">
         <div class="doctrine-box">
-          <div class="doctrine-title">CEO DOCTRINE</div>
-          <p>Nothing starts without your deal command. Nothing publishes without your meeting approval. Everything stops on your word.</p>
+          <div class="doctrine-title">CEO WORKFLOW</div>
+          <p>Enter 5 client inputs (company, what they do, product, budget, timeframe). Your 6 AI departments prepare everything for approval—1 company at a time or up to 4 in parallel.</p>
         </div>
       </div>
     </aside>
 
     <!-- Primary Content Area -->
     <main class="main-content" id="main-content">
-      <!-- VIEW 1: DEAL PIPELINE -->
+      <!-- VIEW 1: CLIENT PORTFOLIO & PARALLEL PODS -->
       <section class="view-section active" id="view-pipeline">
         <div class="section-header">
           <div>
-            <h1>Signed Deal Pipeline</h1>
-            <p class="section-lead">Log newly signed business deals, summon your AI marketing team for a pitch meeting, and govern active campaigns.</p>
+            <h1>Client Portfolio &amp; Parallel Pods</h1>
+            <p class="section-lead">Onboard independent client companies with 5 CEO inputs. Run 1 client at a time or launch up to 4 client campaigns in parallel across dedicated agency pods.</p>
           </div>
           <div class="header-actions">
-            <button type="button" class="btn btn-secondary" id="btn-seed-demo">Load Sample Deal</button>
-            <button type="button" class="btn btn-primary" id="btn-new-deal-inline">+ Log Signed Deal</button>
+            <button type="button" class="btn btn-secondary" id="btn-seed-demo">Load 1 Sample Client</button>
+            <button type="button" class="btn btn-secondary" id="btn-seed-parallel">Load 3 Clients (Parallel)</button>
+            <button type="button" class="btn btn-primary" id="btn-new-deal-inline">+ Onboard Client</button>
+          </div>
+        </div>
+
+        <!-- COO 4-Pod Parallel Capacity Strip -->
+        <div class="pod-strip" id="pod-capacity-strip"></div>
+
+        <!-- Parallel Batch Action Bar -->
+        <div class="parallel-bar hidden" id="parallel-action-bar">
+          <div>
+            <strong id="parallel-selected-label">0 draft clients selected</strong>
+            <span class="hint-text" style="margin-left:8px;">All 6 departments will prepare full campaign packages &amp; 9:16 MP4 videos concurrently.</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-select-all-drafts">Select Drafts (Up to 4)</button>
+            <button type="button" class="btn btn-approve btn-sm" id="btn-run-parallel">Run Parallel Pitch Now ($0)</button>
           </div>
         </div>
 
         <div class="metrics-row" id="pipeline-metrics">
           <article class="metric-tile">
-            <span class="metric-label">Signed Deals</span>
+            <span class="metric-label">Client Companies</span>
             <strong class="metric-value" id="metric-total-deals">0</strong>
           </article>
           <article class="metric-tile">
@@ -136,24 +161,35 @@
         <div id="meeting-container"></div>
       </section>
 
-      <!-- VIEW 3: ACTIVE OPERATIONS QUEUE -->
+      <!-- VIEW 3: FULL 6-DEPARTMENT ORG CHART -->
+      <section class="view-section" id="view-orgchart">
+        <div class="section-header">
+          <div>
+            <h1>Agency Org Chart &mdash; Full Medium-Agency Structure</h1>
+            <p class="section-lead">6 departments, 19 roles: 1 Human CEO with total executive command + 18 specialized AI agents operating at $0.00 payroll.</p>
+          </div>
+        </div>
+        <div id="orgchart-grid" class="org-departments-stack"></div>
+      </section>
+
+      <!-- VIEW 4: ACTIVE OPERATIONS QUEUE -->
       <section class="view-section" id="view-queue">
         <div class="section-header">
           <div>
             <h1>Active Operations &amp; Publish Queue</h1>
-            <p class="section-lead">CEO-approved social posts, rendered TikTok/YouTube MP4s, and $0 promo plays ready for dispatch or live API publishing.</p>
+            <p class="section-lead">CEO-approved social posts, rendered TikTok/YouTube MP4s, PR releases, influencer meeting schedules, and GEO/SEO kits ready for execution.</p>
           </div>
           <button type="button" class="btn btn-secondary" id="btn-refresh-queue">Refresh Queue</button>
         </div>
         <div id="queue-list" class="queue-stack"></div>
       </section>
 
-      <!-- VIEW 4: COMMAND LEDGER -->
+      <!-- VIEW 5: COMMAND LEDGER -->
       <section class="view-section" id="view-ledger">
         <div class="section-header">
           <div>
             <h1>CEO Command Ledger</h1>
-            <p class="section-lead">Immutable chronological audit trail of every executive order, agent pitch, video render, approval, and kill-switch event.</p>
+            <p class="section-lead">Immutable chronological audit trail of every executive command, parallel pod launch, departmental submission, revision, approval, and kill-switch event.</p>
           </div>
           <button type="button" class="btn btn-secondary" id="btn-refresh-ledger">Refresh Ledger</button>
         </div>
@@ -162,7 +198,7 @@
             <thead>
               <tr>
                 <th>Timestamp (UTC)</th>
-                <th>Actor</th>
+                <th>Actor / Department</th>
                 <th>Command</th>
                 <th>Detail</th>
               </tr>
@@ -172,159 +208,133 @@
         </div>
       </section>
 
-      <!-- VIEW 5: $0 STACK & AGENT CONFIG -->
+      <!-- VIEW 6: $0 STACK & KEYS -->
       <section class="view-section" id="view-config">
         <div class="section-header">
           <div>
-            <h1>$0 Agency Stack &amp; Agent Roster</h1>
-            <p class="section-lead">Everything runs at $0.00 out of the box. Plug in optional free-tier LLM or social API tokens anytime to upgrade to live external automation.</p>
+            <h1>$0 Agency Infrastructure &amp; Connectors</h1>
+            <p class="section-lead">Runs at $0.00 out of the box with zero keys. Add optional free-tier LLM or social API tokens anytime to switch to live external automation.</p>
           </div>
         </div>
 
-        <div class="config-layout">
-          <div class="panel">
-            <h2 class="panel-heading">AI Agent Roster</h2>
-            <div id="roster-list" class="roster-list"></div>
-          </div>
+        <div class="panel" style="max-width:860px;">
+          <h2 class="panel-heading">$0 LLM Providers &amp; Social Publishing Connectors</h2>
+          <form id="config-form" class="form-stack">
+            <div class="field-group">
+              <label for="cfg-provider">Active AI Engine ($0 Options)</label>
+              <select id="cfg-provider" name="LLM_PROVIDER">
+                <option value="auto">Auto-detect ($0 Free Key or Built-in Studio)</option>
+                <option value="studio_zero">Built-in $0 Studio Engine (Zero Keys)</option>
+                <option value="gemini">Google Gemini (AI Studio Free Tier)</option>
+                <option value="groq">Groq Cloud (Free Tier)</option>
+                <option value="openrouter">OpenRouter (:free Models)</option>
+                <option value="ollama">Local Ollama (Offline $0)</option>
+              </select>
+            </div>
 
-          <div class="panel">
-            <h2 class="panel-heading">$0 LLM &amp; Publishing Connectors</h2>
-            <form id="config-form" class="form-stack">
+            <div class="field-row">
               <div class="field-group">
-                <label for="cfg-provider">Active AI Engine ($0 Options)</label>
-                <select id="cfg-provider" name="LLM_PROVIDER">
-                  <option value="auto">Auto-detect ($0 Free Key or Built-in Studio)</option>
-                  <option value="studio_zero">Built-in $0 Studio Engine (Zero Keys)</option>
-                  <option value="gemini">Google Gemini (AI Studio Free Tier)</option>
-                  <option value="groq">Groq Cloud (Free Tier)</option>
-                  <option value="openrouter">OpenRouter (:free Models)</option>
-                  <option value="ollama">Local Ollama (Offline $0)</option>
-                </select>
+                <label for="cfg-gemini">Gemini Free API Key (optional)</label>
+                <input id="cfg-gemini" name="GEMINI_API_KEY" type="password" placeholder="Leave blank for $0 Studio Engine" autocomplete="off" />
               </div>
-
-              <div class="field-row">
-                <div class="field-group">
-                  <label for="cfg-gemini">Gemini Free API Key (optional)</label>
-                  <input id="cfg-gemini" name="GEMINI_API_KEY" type="password" placeholder="Leave blank to keep existing or use $0 Studio" autocomplete="off" />
-                </div>
-                <div class="field-group">
-                  <label for="cfg-groq">Groq Free API Key (optional)</label>
-                  <input id="cfg-groq" name="GROQ_API_KEY" type="password" placeholder="gsk_..." autocomplete="off" />
-                </div>
-              </div>
-
-              <div class="field-row">
-                <div class="field-group">
-                  <label for="cfg-openrouter">OpenRouter API Key (optional)</label>
-                  <input id="cfg-openrouter" name="OPENROUTER_API_KEY" type="password" placeholder="sk-or-..." autocomplete="off" />
-                </div>
-                <div class="field-group">
-                  <label for="cfg-ollama">Local Ollama URL (optional)</label>
-                  <input id="cfg-ollama" name="OLLAMA_BASE_URL" type="url" placeholder="http://localhost:11434" />
-                </div>
-              </div>
-
-              <hr class="divider" />
-
-              <h3 class="subheading">Direct Social API Tokens (Optional &mdash; Ready-Queue Works Without Keys)</h3>
-              <div class="connector-status-grid" id="connector-status-grid"></div>
-
               <div class="field-group">
-                <label for="cfg-x">X (Twitter) OAuth 2.0 Access Token</label>
-                <input id="cfg-x" name="X_ACCESS_TOKEN" type="password" placeholder="Optional — enables direct POST /2/tweets" autocomplete="off" />
+                <label for="cfg-groq">Groq Free API Key (optional)</label>
+                <input id="cfg-groq" name="GROQ_API_KEY" type="password" placeholder="gsk_..." autocomplete="off" />
               </div>
-              <div class="field-row">
-                <div class="field-group">
-                  <label for="cfg-yt">YouTube Data API v3 OAuth Token</label>
-                  <input id="cfg-yt" name="YOUTUBE_ACCESS_TOKEN" type="password" placeholder="Optional — uploads Shorts to YouTube" autocomplete="off" />
-                </div>
-                <div class="field-group">
-                  <label for="cfg-tt">TikTok Content Posting OAuth Token</label>
-                  <input id="cfg-tt" name="TIKTOK_ACCESS_TOKEN" type="password" placeholder="Optional — uploads MP4 to TikTok drafts" autocomplete="off" />
-                </div>
-              </div>
+            </div>
 
-              <div class="form-actions">
-                <button type="submit" class="btn btn-primary" id="btn-save-config">Save Agency Configuration</button>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="cfg-openrouter">OpenRouter API Key (optional)</label>
+                <input id="cfg-openrouter" name="OPENROUTER_API_KEY" type="password" placeholder="sk-or-..." autocomplete="off" />
               </div>
-            </form>
-          </div>
+              <div class="field-group">
+                <label for="cfg-ollama">Local Ollama URL (optional)</label>
+                <input id="cfg-ollama" name="OLLAMA_BASE_URL" type="url" placeholder="http://localhost:11434" />
+              </div>
+            </div>
+
+            <hr class="divider" />
+
+            <h3 class="subheading">Social Publishing Connectors (Ready-Queue Works Without Keys)</h3>
+            <div class="connector-status-grid" id="connector-status-grid"></div>
+
+            <div class="field-group">
+              <label for="cfg-x">X (Twitter) OAuth 2.0 Access Token</label>
+              <input id="cfg-x" name="X_ACCESS_TOKEN" type="password" placeholder="Optional — enables direct POST /2/tweets" autocomplete="off" />
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="cfg-yt">YouTube Data API v3 OAuth Token</label>
+                <input id="cfg-yt" name="YOUTUBE_ACCESS_TOKEN" type="password" placeholder="Optional — uploads Shorts to YouTube" autocomplete="off" />
+              </div>
+              <div class="field-group">
+                <label for="cfg-tt">TikTok Content Posting OAuth Token</label>
+                <input id="cfg-tt" name="TIKTOK_ACCESS_TOKEN" type="password" placeholder="Optional — uploads MP4 to TikTok drafts" autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" id="btn-save-config">Save Agency Configuration</button>
+            </div>
+          </form>
         </div>
       </section>
     </main>
   </div>
 
-  <!-- MODAL: LOG NEW SIGNED DEAL -->
+  <!-- MODAL: 5-FIELD CEO CLIENT COMPANY INTAKE -->
   <div class="modal-backdrop hidden" id="deal-modal" role="dialog" aria-modal="true" aria-labelledby="deal-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <span class="eyebrow">CEO DEAL INTAKE</span>
-          <h2 id="deal-modal-title">Log Signed Business Deal</h2>
+          <span class="eyebrow">CEO 5-FIELD CLIENT BRIEF</span>
+          <h2 id="deal-modal-title">Onboard Client Company</h2>
         </div>
         <button type="button" class="icon-close" id="btn-close-modal" aria-label="Close modal">&times;</button>
       </div>
 
+      <p style="margin:0 0 14px; font-size:0.84rem; color:var(--text-secondary);">
+        Provide these 5 details as CEO. Your 6 AI departments (18 agents) will build the entire social strategy, brand naming ideas, PR release, influencer meeting schedule, GEO/SEO package, paid/email plan, and 9:16 videos for your approval.
+      </p>
+
       <form id="new-deal-form" class="form-stack">
-        <div class="field-row">
-          <div class="field-group">
-            <label for="deal-title">Deal / Campaign Title *</label>
-            <input id="deal-title" name="title" type="text" required placeholder="e.g., AI Chess League × Global Tech Press Deal" />
-          </div>
-          <div class="field-group">
-            <label for="deal-partner">Partner / Client Name *</label>
-            <input id="deal-partner" name="partner_name" type="text" required placeholder="e.g., Nova Labs" />
-          </div>
+        <div class="field-group">
+          <label for="deal-company">1. Company Name *</label>
+          <input id="deal-company" name="company_name" type="text" required placeholder="e.g., Solstice Roasters" />
         </div>
 
         <div class="field-group">
-          <label for="deal-summary">What Deal Did You Sign? *</label>
-          <textarea id="deal-summary" name="deal_summary" rows="3" required placeholder="Describe the partnership, product launch, or business deal you signed..."></textarea>
+          <label for="deal-overview">2. What Does the Company Do? *</label>
+          <textarea id="deal-overview" name="company_overview" rows="2" required placeholder="e.g., Direct-to-consumer specialty coffee roaster brewing small-batch cold brew concentrates..."></textarea>
         </div>
 
-        <div class="field-row">
-          <div class="field-group">
-            <label for="deal-value">Core Value Proposition *</label>
-            <input id="deal-value" name="value_proposition" type="text" required placeholder="e.g., Instant autonomous match recaps at $0 overhead" />
-          </div>
-          <div class="field-group">
-            <label for="deal-audience">Target Audience *</label>
-            <input id="deal-audience" name="target_audience" type="text" required placeholder="e.g., AI founders, creators, chess fans" />
-          </div>
+        <div class="field-group">
+          <label for="deal-product">3. What Product / Service Do They Offer &amp; Sell? *</label>
+          <input id="deal-product" name="product_offering" type="text" required placeholder="e.g., 15-Serving Craft Cold Brew Concentrate Subscription Box" />
         </div>
 
         <div class="field-row">
           <div class="field-group">
-            <label for="deal-tone">Brand Voice / Tone</label>
-            <input id="deal-tone" name="tone" type="text" value="Bold, executive, high-signal" />
+            <label for="deal-budget">4. Client Campaign Budget (USD) *</label>
+            <input id="deal-budget" name="client_budget_usd" type="number" min="0" step="100" value="0" required placeholder="0 for organic-only, or e.g. 5000" />
           </div>
           <div class="field-group">
-            <label for="deal-cta">Call To Action (CTA)</label>
-            <input id="deal-cta" name="cta" type="text" value="Watch the demo & join via the link in bio" />
+            <label for="deal-timeline">5. Campaign Timeframe / Duration *</label>
+            <input id="deal-timeline" name="campaign_timeline" type="text" value="30 days" required placeholder="e.g., 30 days, 6 weeks, Q1 Launch" />
           </div>
         </div>
 
         <div class="field-group">
-          <label>Target Channels</label>
-          <div class="checkbox-row">
-            <label class="check-pill"><input type="checkbox" name="platforms" value="x" checked /> X / Twitter</label>
-            <label class="check-pill"><input type="checkbox" name="platforms" value="tiktok" checked /> TikTok (9:16 MP4)</label>
-            <label class="check-pill"><input type="checkbox" name="platforms" value="youtube" checked /> YouTube Shorts (9:16 MP4)</label>
-            <label class="check-pill"><input type="checkbox" name="platforms" value="linkedin" checked /> LinkedIn</label>
-            <label class="check-pill"><input type="checkbox" name="platforms" value="instagram" checked /> Instagram</label>
-          </div>
-        </div>
-
-        <div class="field-group">
-          <label for="deal-notes">Private CEO Notes / Guardrails</label>
-          <textarea id="deal-notes" name="ceo_notes" rows="2" placeholder="Any must-include facts, off-limits claims, or launch angle instructions..."></textarea>
+          <label for="deal-notes">Optional CEO Notes / Guardrails</label>
+          <input id="deal-notes" name="ceo_notes" type="text" placeholder="Optional — any specific angle, off-limits claims, or priority creator niche" />
         </div>
 
         <div class="modal-footer">
-          <span class="hint-text">Created in DRAFT. Agents stay idle until you order pitch prep.</span>
+          <span class="hint-text">Created in DRAFT. Agents stay idle until you order single or parallel launch.</span>
           <div class="modal-footer-btns">
             <button type="button" class="btn btn-secondary" id="btn-cancel-modal">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="btn-submit-deal">Create Deal Brief</button>
+            <button type="submit" class="btn btn-primary" id="btn-submit-deal">Onboard Client</button>
           </div>
         </div>
       </form>

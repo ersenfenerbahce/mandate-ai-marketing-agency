@@ -11,20 +11,25 @@ from pydantic import BaseModel, Field
 from backend.agents import AGENT_ROSTER, AgencyOrchestrator
 from backend.config import FRONTEND_DIR, MEDIA_DIR, get_runtime_config
 from backend.database import AgencyDB, utc_now
+from backend.org_chart import AGENCY_DEPARTMENTS, MAX_PARALLEL_PODS
 from backend.publishers import CampaignPublisher, build_share_intent
 
 
-class DealCreateRequest(BaseModel):
-    title: str = Field(..., min_length=2, max_length=160)
-    partner_name: str = Field(..., min_length=1, max_length=120)
-    deal_summary: str = Field(..., min_length=5, max_length=1500)
-    value_proposition: str = Field(..., min_length=5, max_length=600)
-    target_audience: str = Field(..., min_length=2, max_length=300)
-    tone: str = Field(default="Bold, executive, high-signal", max_length=160)
-    cta: str = Field(default="Check the announcement link in bio", max_length=240)
-    platforms: list[str] = Field(default_factory=lambda: ["x", "tiktok", "youtube", "linkedin"])
-    budget_usd: float = Field(default=0.0, ge=0.0)
+class ClientDealCreateRequest(BaseModel):
+    # CEO's 5 core intake inputs — agents handle everything else
+    company_name: str = Field(..., min_length=1, max_length=140)
+    company_overview: str = Field(..., min_length=5, max_length=1500)
+    product_offering: str = Field(..., min_length=3, max_length=600)
+    client_budget_usd: float = Field(default=0.0, ge=0.0)
+    campaign_timeline: str = Field(default="30 days", min_length=2, max_length=120)
+    # Optional overrides
+    title: str = Field(default="", max_length=180)
+    platforms: list[str] = Field(default_factory=lambda: ["x", "tiktok", "youtube", "linkedin", "instagram"])
     ceo_notes: str = Field(default="", max_length=1000)
+
+
+class ParallelPitchRequest(BaseModel):
+    deal_ids: list[str] = Field(..., min_length=1, max_length=MAX_PARALLEL_PODS)
 
 
 class DecisionRequest(BaseModel):
@@ -55,14 +60,51 @@ class SettingsUpdateRequest(BaseModel):
     TIKTOK_ACCESS_TOKEN: str | None = None
 
 
+INDEPENDENT_SAMPLE_CLIENTS: list[dict[str, Any]] = [
+    {
+        "company_name": "Solstice Roasters",
+        "company_overview": (
+            "Direct-to-consumer specialty coffee roaster crafting small-batch single-origin cold brew "
+            "concentrates brewed with clean spring water and zero added sugar."
+        ),
+        "product_offering": "Solstice 15-Serving Craft Cold Brew Concentrate Subscription Box",
+        "client_budget_usd": 4500.0,
+        "campaign_timeline": "30 days",
+        "ceo_notes": "Focus on morning routine creators, coffee lovers tired of $7 cafe drinks, and strong TikTok/YouTube Shorts hooks.",
+    },
+    {
+        "company_name": "AeroPulse Wearables",
+        "company_overview": (
+            "Consumer health-tech hardware company designing ultralight titanium smart rings "
+            "that track sleep, HRV recovery, and readiness without a monthly subscription fee."
+        ),
+        "product_offering": "AeroPulse Ring Gen 2 (Subscription-Free Titanium Recovery Ring)",
+        "client_budget_usd": 12000.0,
+        "campaign_timeline": "45 days",
+        "ceo_notes": "Highlight the zero-subscription advantage in PR, GEO/AI search answers, and fitness creator meetings.",
+    },
+    {
+        "company_name": "VeloGrid Solar",
+        "company_overview": (
+            "Clean-energy hardware startup building compact portable home backup power stations "
+            "and foldable solar panels for apartments, road trips, and outage readiness."
+        ),
+        "product_offering": "VeloGrid 1200W Portable Solar Backup Station",
+        "client_budget_usd": 0.0,
+        "campaign_timeline": "30 days",
+        "ceo_notes": "Zero paid ad spend test — maximize organic video, PR, GEO citations, and creator seeding.",
+    },
+]
+
+
 def create_app(db_path=None) -> FastAPI:
     db = AgencyDB(db_path=db_path) if db_path else AgencyDB()
     orchestrator = AgencyOrchestrator(db)
     publisher = CampaignPublisher(db)
 
     app = FastAPI(
-        title="MANDATE — CEO-Commanded $0 AI Marketing Agency",
-        version="1.0.0",
+        title="MANDATE — Independent Full-Service CEO-Commanded $0 AI Marketing Agency",
+        version="2.0.0",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -71,7 +113,6 @@ def create_app(db_path=None) -> FastAPI:
         allow_headers=["*"],
     )
 
-    # Static media (rendered MP4 promos) and frontend assets
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     app.mount("/media/videos", StaticFiles(directory=str(MEDIA_DIR)), name="videos")
     if FRONTEND_DIR.exists():
@@ -84,12 +125,13 @@ def create_app(db_path=None) -> FastAPI:
             return {"message": "MANDATE API is running. Frontend not yet built."}
         return FileResponse(index_file)
 
-    # ---- Agency Status, Kill Switch & Config ----
+    # ---- Agency Status, Capacity, Org Chart & Kill Switch ----
 
     @app.get("/api/overview")
     async def get_overview() -> dict[str, Any]:
         agency = db.get_agency_state()
         deals = db.list_deals()
+        capacity = db.get_pod_capacity()
         runtime = get_runtime_config(db.get_settings())
         safe_runtime = {
             "llm_provider": runtime["llm_provider"],
@@ -98,7 +140,9 @@ def create_app(db_path=None) -> FastAPI:
         }
         return {
             "agency": agency,
+            "departments": AGENCY_DEPARTMENTS,
             "roster": AGENT_ROSTER,
+            "capacity": capacity,
             "runtime": safe_runtime,
             "metrics": {
                 "total_deals": len(deals),
@@ -108,6 +152,8 @@ def create_app(db_path=None) -> FastAPI:
                 "approved_assets": sum(d["counts"]["approved"] for d in deals),
                 "dispatched_assets": sum(d["counts"]["published"] for d in deals),
                 "total_cost_usd": round(float(agency["estimated_cost_usd"]), 4),
+                "ai_agent_roles": sum(1 for r in AGENT_ROSTER if r["type"] == "ai"),
+                "departments_count": len(AGENCY_DEPARTMENTS),
             },
         }
 
@@ -128,7 +174,9 @@ def create_app(db_path=None) -> FastAPI:
             "llm_provider": runtime["llm_provider"],
             "providers": runtime["providers"],
             "connectors": runtime["connectors"],
+            "departments": AGENCY_DEPARTMENTS,
             "roster": AGENT_ROSTER,
+            "capacity": db.get_pod_capacity(),
         }
 
     @app.post("/api/config")
@@ -147,48 +195,51 @@ def create_app(db_path=None) -> FastAPI:
             "connectors": runtime["connectors"],
         }
 
-    # ---- Deals & Deal-Base Meetings ----
+    # ---- Client Companies, Single & Parallel Deal Meetings ----
 
     @app.get("/api/deals")
     async def list_deals() -> dict[str, Any]:
-        return {"deals": db.list_deals()}
+        return {"deals": db.list_deals(), "capacity": db.get_pod_capacity()}
 
     @app.post("/api/deals")
-    async def create_deal(req: DealCreateRequest) -> dict[str, Any]:
+    async def create_deal(req: ClientDealCreateRequest) -> dict[str, Any]:
         deal = db.create_deal(req.model_dump())
         return {"deal": deal}
 
     @app.post("/api/deals/seed-demo")
     async def seed_demo_deal() -> dict[str, Any]:
-        """Convenience endpoint to load a realistic signed business deal brief for testing."""
-        deal = db.create_deal(
-            {
-                "title": "Autonomous AI Press & Chess League Cross-Deal",
-                "partner_name": "AgentArena Media",
-                "deal_summary": (
-                    "Signed an exclusive co-distribution deal connecting our AI Chess Arena tournaments "
-                    "with our AI-Only Newspaper network so every championship match is covered live by "
-                    "autonomous journalists and promoted across short-form social channels."
-                ),
-                "value_proposition": "24/7 autonomous chess highlights & AI-written press coverage at $0 production cost",
-                "target_audience": "AI builders, chess enthusiasts, indie founders, and tech creators",
-                "tone": "Sharp, visionary, punchy, zero hype fluff",
-                "cta": "Watch the live board & read the AI Daily at the link in bio",
-                "platforms": ["x", "tiktok", "youtube", "linkedin", "instagram"],
-                "budget_usd": 0.0,
-                "ceo_notes": "Emphasize that every agent operates on a $0-cost loop under strict CEO sign-off.",
-            }
-        )
+        """Load 1 standalone external client company in DRAFT for quick CEO testing."""
+        deal = db.create_deal(INDEPENDENT_SAMPLE_CLIENTS[0])
         return {"deal": deal}
+
+    @app.post("/api/deals/seed-parallel-demo")
+    async def seed_parallel_demo_deals() -> dict[str, Any]:
+        """Load 3 independent external client companies in DRAFT to run in parallel across agency pods."""
+        created = [db.create_deal(sample) for sample in INDEPENDENT_SAMPLE_CLIENTS]
+        return {"deals": created, "count": len(created)}
+
+    @app.post("/api/deals/prepare-parallel")
+    async def prepare_parallel_meetings(req: ParallelPitchRequest) -> dict[str, Any]:
+        """CEO Command: Run up to 4 client company pitches concurrently across parallel pods."""
+        try:
+            deals = await orchestrator.prepare_parallel_meetings(req.deal_ids)
+            for deal in deals:
+                for item in deal["deliverables"]:
+                    item["share_intent_url"] = build_share_intent(item)
+            return {"deals": deals, "capacity": db.get_pod_capacity()}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
 
     @app.get("/api/deals/{deal_id}")
     async def get_deal(deal_id: str) -> dict[str, Any]:
         deal = db.get_deal(deal_id)
         if not deal:
-            raise HTTPException(status_code=404, detail="Deal not found")
+            raise HTTPException(status_code=404, detail="Client deal not found")
         for item in deal["deliverables"]:
             item["share_intent_url"] = build_share_intent(item)
-        return {"deal": deal, "ledger": db.list_ledger(limit=30, deal_id=deal_id)}
+        return {"deal": deal, "ledger": db.list_ledger(limit=40, deal_id=deal_id)}
 
     @app.post("/api/deals/{deal_id}/prepare-meeting")
     async def prepare_meeting(deal_id: str) -> dict[str, Any]:
@@ -196,7 +247,7 @@ def create_app(db_path=None) -> FastAPI:
             deal = await orchestrator.prepare_deal_meeting(deal_id)
             for item in deal["deliverables"]:
                 item["share_intent_url"] = build_share_intent(item)
-            return {"deal": deal}
+            return {"deal": deal, "capacity": db.get_pod_capacity()}
         except PermissionError as exc:
             raise HTTPException(status_code=403, detail=str(exc))
         except ValueError as exc:
@@ -206,9 +257,9 @@ def create_app(db_path=None) -> FastAPI:
     async def approve_all_deliverables(deal_id: str) -> dict[str, Any]:
         deal = db.get_deal(deal_id)
         if not deal:
-            raise HTTPException(status_code=404, detail="Deal not found")
+            raise HTTPException(status_code=404, detail="Client deal not found")
         if deal["status"] == "TERMINATED":
-            raise HTTPException(status_code=403, detail="Cannot approve deliverables on a terminated deal.")
+            raise HTTPException(status_code=403, detail="Cannot approve deliverables on a terminated client deal.")
         count = 0
         for item in deal["deliverables"]:
             if item["approval_status"] != "REJECTED":
@@ -218,7 +269,7 @@ def create_app(db_path=None) -> FastAPI:
             actor="CEO",
             command="APPROVE_ALL_DELIVERABLES",
             deal_id=deal_id,
-            detail=f"CEO approved all {count} staged deliverables in Deal Meeting for '{deal['title']}'.",
+            detail=f"CEO approved all {count} staged deliverables in Deal Meeting for '{deal['company_name']}'.",
         )
         updated = db.get_deal(deal_id)
         for item in updated["deliverables"]:  # type: ignore[index]
@@ -229,10 +280,10 @@ def create_app(db_path=None) -> FastAPI:
     async def activate_deal(deal_id: str) -> dict[str, Any]:
         agency = db.get_agency_state()
         if agency["status"] != "OPERATIONAL":
-            raise HTTPException(status_code=403, detail="Agency is FROZEN. Resume operations before activating deals.")
+            raise HTTPException(status_code=403, detail="Agency is FROZEN. Resume operations before activating campaigns.")
         deal = db.get_deal(deal_id)
         if not deal:
-            raise HTTPException(status_code=404, detail="Deal not found")
+            raise HTTPException(status_code=404, detail="Client deal not found")
         if deal["status"] == "TERMINATED":
             raise HTTPException(status_code=403, detail="Terminated deals cannot be reactivated.")
 
@@ -240,8 +291,13 @@ def create_app(db_path=None) -> FastAPI:
         if not approved:
             raise HTTPException(
                 status_code=400,
-                detail="CEO Gate: Approve at least one post, video, or promo idea before activating this campaign.",
+                detail="CEO Gate: Approve at least one deliverable before activating this client campaign.",
             )
+        try:
+            pod_slot = db.assign_pod_slot(deal_id)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+
         now = utc_now()
         for item in approved:
             if item["publish_status"] == "LOCKED":
@@ -249,6 +305,7 @@ def create_app(db_path=None) -> FastAPI:
         updated = db.update_deal_fields(
             deal_id,
             status="ACTIVE",
+            pod_slot=pod_slot,
             approved_at=deal.get("approved_at") or now,
             activated_at=now,
         )
@@ -256,48 +313,48 @@ def create_app(db_path=None) -> FastAPI:
             actor="CEO",
             command="ACTIVATE_DEAL_CAMPAIGN",
             deal_id=deal_id,
-            detail=f"CEO signed off & ACTIVATED '{deal['title']}' ({len(approved)} approved assets unlocked for execution).",
+            detail=f"CEO signed off & ACTIVATED '{deal['company_name']}' on Pod {pod_slot} ({len(approved)} approved assets unlocked).",
         )
         for item in updated["deliverables"]:  # type: ignore[index]
             item["share_intent_url"] = build_share_intent(item)
-        return {"deal": updated}
+        return {"deal": updated, "capacity": db.get_pod_capacity()}
 
     @app.post("/api/deals/{deal_id}/pause")
     async def pause_deal(deal_id: str) -> dict[str, Any]:
         deal = db.get_deal(deal_id)
         if not deal:
-            raise HTTPException(status_code=404, detail="Deal not found")
+            raise HTTPException(status_code=404, detail="Client deal not found")
         updated = db.update_deal_fields(deal_id, status="PAUSED")
         db.log_command(
             actor="CEO",
             command="PAUSE_DEAL",
             deal_id=deal_id,
-            detail=f"CEO paused active campaign '{deal['title']}'. All pending dispatches halted.",
+            detail=f"CEO paused campaign for '{deal['company_name']}'. Client pod freed and pending dispatches halted.",
         )
-        return {"deal": updated}
+        return {"deal": updated, "capacity": db.get_pod_capacity()}
 
     @app.post("/api/deals/{deal_id}/terminate")
     async def terminate_deal(deal_id: str) -> dict[str, Any]:
         deal = db.get_deal(deal_id)
         if not deal:
-            raise HTTPException(status_code=404, detail="Deal not found")
+            raise HTTPException(status_code=404, detail="Client deal not found")
         for item in deal["deliverables"]:
             if item["publish_status"] in ("QUEUED", "LOCKED"):
                 db.update_deliverable(item["id"], publish_status="TERMINATED")
-        updated = db.update_deal_fields(deal_id, status="TERMINATED", terminated_at=utc_now())
+        updated = db.update_deal_fields(deal_id, status="TERMINATED", pod_slot=0, terminated_at=utc_now())
         db.log_command(
             actor="CEO",
             command="TERMINATE_DEAL",
             deal_id=deal_id,
-            detail=f"CEO permanently terminated '{deal['title']}'. All agency activity ended.",
+            detail=f"CEO permanently terminated client engagement '{deal['company_name']}'. All agency activity ended.",
         )
-        return {"deal": updated}
+        return {"deal": updated, "capacity": db.get_pod_capacity()}
 
     @app.post("/api/deals/{deal_id}/dispatch-approved")
     async def dispatch_all_approved(deal_id: str) -> dict[str, Any]:
         deal = db.get_deal(deal_id)
         if not deal:
-            raise HTTPException(status_code=404, detail="Deal not found")
+            raise HTTPException(status_code=404, detail="Client deal not found")
         dispatched = []
         for item in deal["deliverables"]:
             if item["approval_status"] == "APPROVED" and item["publish_status"] in ("QUEUED", "LOCKED"):
@@ -377,7 +434,8 @@ def create_app(db_path=None) -> FastAPI:
                 deal = deals_by_id.get(d["deal_id"], {})
                 d["deal_title"] = deal.get("title", "")
                 d["deal_status"] = deal.get("status", "")
-                d["partner_name"] = deal.get("partner_name", "")
+                d["company_name"] = deal.get("company_name", "")
+                d["pod_slot"] = deal.get("pod_slot", 0)
                 d["share_intent_url"] = build_share_intent(d)
                 items.append(d)
         return {"queue": items}

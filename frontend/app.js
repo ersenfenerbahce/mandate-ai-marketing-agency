@@ -1,16 +1,15 @@
-/* MANDATE — CEO-Commanded $0 AI Marketing Agency Client */
+/* MANDATE — Independent Full-Service CEO-Commanded $0 AI Marketing Agency Client */
 
 const state = {
   view: "pipeline",
   overview: null,
   deals: [],
+  capacity: null,
   activeDealId: null,
   activeDeal: null,
   meetingFilter: "all",
-  busy: false,
+  selectedParallelIds: new Set(),
 };
-
-// ---- Helpers ----
 
 async function api(path, options = {}) {
   const res = await fetch(path, {
@@ -38,13 +37,18 @@ function toast(message, tone = "default") {
   el.className = `toast ${tone}`;
   el.textContent = message;
   container.appendChild(el);
-  setTimeout(() => el.remove(), 4200);
+  setTimeout(() => el.remove(), 4500);
+}
+
+function formatMoney(val) {
+  const num = Number(val || 0);
+  return num <= 0 ? "$0 (Organic)" : `$${num.toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 }
 
 function formatStatusBadge(status) {
   const map = {
     DRAFT: ["badge-draft", "DRAFT · IDLE"],
-    AGENT_WORKING: ["badge-working", "AGENTS WORKING"],
+    AGENT_WORKING: ["badge-working", "6 DEPTS WORKING"],
     IN_MEETING: ["badge-meeting", "IN DEAL MEETING"],
     ACTIVE: ["badge-active", "ACTIVE CAMPAIGN"],
     PAUSED: ["badge-paused", "PAUSED BY CEO"],
@@ -56,6 +60,7 @@ function formatStatusBadge(status) {
     QUEUED: ["badge-queued", "QUEUED"],
     READY_DISPATCHED: ["badge-published", "READY-DISPATCHED"],
     PUBLISHED: ["badge-published", "PUBLISHED LIVE"],
+    AVAILABLE: ["badge-draft", "OPEN POD"],
   };
   const [cls, label] = map[status] || ["badge-draft", status];
   return `<span class="badge ${cls}">${esc(label)}</span>`;
@@ -63,10 +68,17 @@ function formatStatusBadge(status) {
 
 function formatKindLabel(kind) {
   const labels = {
+    ops_timeline: "Ops & Timeline Plan",
+    brand_creative: "Brand Naming & Creative",
+    strategy_cro: "Strategy & CRO Funnel",
     social_thread: "X Launch Thread",
     social_post: "Social Post",
     video_promo: "9:16 Promo Video (MP4)",
-    promo_idea: "$0 Promo Idea",
+    pr_press: "PR & Press Release",
+    influencer_schedule: "Influencer Meeting Schedule",
+    geo_seo: "GEO (AI Search) & SEO",
+    paid_email: "Paid Media & Email",
+    analytics_ops: "Analytics KPI & Web Ops",
   };
   return labels[kind] || kind;
 }
@@ -89,6 +101,8 @@ function switchView(viewName) {
 
   if (viewName === "meeting") {
     loadMeetingRoom();
+  } else if (viewName === "orgchart") {
+    renderOrgChart();
   } else if (viewName === "queue") {
     loadQueue();
   } else if (viewName === "ledger") {
@@ -104,21 +118,32 @@ async function refreshAll() {
   const [overview, dealsRes] = await Promise.all([api("/api/overview"), api("/api/deals")]);
   state.overview = overview;
   state.deals = dealsRes.deals || [];
-  renderTopbar();
-  renderPipeline();
+  state.capacity = dealsRes.capacity || overview.capacity;
 
+  // Clean up any stale selected IDs no longer in DRAFT
+  const draftIds = new Set(state.deals.filter((d) => d.status === "DRAFT").map((d) => d.id));
+  for (const id of Array.from(state.selectedParallelIds)) {
+    if (!draftIds.has(id)) state.selectedParallelIds.delete(id);
+  }
+
+  renderTopbar();
+  renderPodStrip();
+  renderPipeline();
+  if (state.view === "orgchart") renderOrgChart();
   if (state.activeDealId && state.view === "meeting") {
     await loadMeetingRoom(state.activeDealId);
   }
 }
 
 function renderTopbar() {
-  const { agency, runtime, metrics } = state.overview;
+  const { agency, runtime, metrics, capacity } = state.overview;
   const frozen = agency.status !== "OPERATIONAL";
 
   const statusBadge = document.getElementById("global-status-badge");
   statusBadge.textContent = frozen ? "FROZEN" : "OPERATIONAL";
   statusBadge.classList.toggle("frozen", frozen);
+
+  document.getElementById("global-pods-badge").textContent = `${capacity.active_pods} / ${capacity.max_pods}`;
 
   const providerLabels = {
     studio_zero: "STUDIO $0",
@@ -151,16 +176,52 @@ function renderTopbar() {
   document.getElementById("metric-pending-items").textContent = metrics.pending_approvals;
 }
 
+function renderPodStrip() {
+  const strip = document.getElementById("pod-capacity-strip");
+  const cap = state.capacity;
+  if (!cap || !cap.pods) return;
+
+  strip.innerHTML = cap.pods
+    .map(
+      (pod) => `
+      <div class="pod-tile ${pod.occupied ? "occupied" : ""}" ${pod.deal_id ? `style="cursor:pointer;" onclick="openMeeting('${pod.deal_id}')"` : ""}>
+        <div class="pod-tile-head">
+          <span class="pod-name">${esc(pod.label)}</span>
+          ${formatStatusBadge(pod.status)}
+        </div>
+        <div class="pod-company">${pod.occupied ? esc(pod.company_name) : '<span style="color:var(--text-muted); font-weight:400;">Ready for Client</span>'}</div>
+      </div>
+    `
+    )
+    .join("");
+}
+
 function renderPipeline() {
   const container = document.getElementById("deals-list");
+  const drafts = state.deals.filter((d) => d.status === "DRAFT");
+  const parallelBar = document.getElementById("parallel-action-bar");
+
+  if (drafts.length >= 2) {
+    parallelBar.classList.remove("hidden");
+    const count = state.selectedParallelIds.size;
+    document.getElementById("parallel-selected-label").textContent =
+      count > 0
+        ? `${count} client compan${count === 1 ? "y" : "ies"} selected for parallel launch`
+        : `${drafts.length} draft clients ready — run 1 at a time or up to 4 in parallel`;
+    document.getElementById("btn-run-parallel").disabled = count === 0;
+  } else {
+    parallelBar.classList.add("hidden");
+  }
+
   if (!state.deals.length) {
     container.innerHTML = `
       <div class="empty-state" style="grid-column: 1 / -1;">
-        <h2>No Signed Deals Logged Yet</h2>
-        <p>Your AI marketing agents are standing by on $0 idle. Log your first signed business deal — or load a sample deal — to open a Deal Meeting.</p>
+        <h2>Your Independent AI Marketing Agency Is Standing By</h2>
+        <p>All 6 departments (18 AI agent roles) are idle at $0.00 cost. Enter 5 client details as CEO — or load 1 to 3 sample client companies — to launch a single or parallel Deal Meeting.</p>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" onclick="openDealModal()">+ Log Signed Deal</button>
-          <button type="button" class="btn btn-secondary" onclick="seedDemoDeal()">Load Sample Deal</button>
+          <button type="button" class="btn btn-primary" onclick="openDealModal()">+ Onboard Client Company</button>
+          <button type="button" class="btn btn-secondary" onclick="seedDemoDeal()">Load 1 Sample Client</button>
+          <button type="button" class="btn btn-secondary" onclick="seedParallelClients()">Load 3 Clients (Parallel)</button>
         </div>
       </div>
     `;
@@ -170,36 +231,69 @@ function renderPipeline() {
   container.innerHTML = state.deals
     .map((deal) => {
       const c = deal.counts || { total: 0, pending: 0, approved: 0, published: 0 };
-      const primaryAction =
-        deal.status === "DRAFT"
-          ? `<button type="button" class="btn btn-primary btn-sm" onclick="prepareDealPitch('${deal.id}')">Command Agents: Prepare Pitch ($0)</button>`
-          : `<button type="button" class="btn btn-primary btn-sm" onclick="openMeeting('${deal.id}')">Open Deal Meeting (${c.total})</button>`;
+      const isDraft = deal.status === "DRAFT";
+      const checked = state.selectedParallelIds.has(deal.id) ? "checked" : "";
+      const podTag = deal.pod_slot ? `<span class="pill pill-ink">POD ${deal.pod_slot}</span>` : "";
+
+      const primaryAction = isDraft
+        ? `<button type="button" class="btn btn-primary btn-sm" onclick="prepareDealPitch('${deal.id}')">Launch All 6 Depts ($0)</button>`
+        : `<button type="button" class="btn btn-primary btn-sm" onclick="openMeeting('${deal.id}')">Open Deal Meeting (${c.total})</button>`;
 
       return `
         <article class="deal-card">
           <div class="deal-card-top">
             <div>
-              <div class="deal-partner">${esc(deal.partner_name)}</div>
-              <h2 class="deal-card-title">${esc(deal.title)}</h2>
+              <div class="deal-partner">${esc(deal.company_name)}</div>
+              <h2 class="deal-card-title">${esc(deal.product_offering)}</h2>
             </div>
             ${formatStatusBadge(deal.status)}
           </div>
-          <p class="deal-summary-text">${esc(deal.deal_summary)}</p>
+          <p class="deal-summary-text">${esc(deal.company_overview)}</p>
           <div class="platform-pills">
-            ${(deal.platforms || []).map((p) => `<span class="pill">${esc(p)}</span>`).join("")}
+            ${podTag}
+            <span class="pill">BUDGET: ${esc(formatMoney(deal.client_budget_usd))}</span>
+            <span class="pill">TIME: ${esc(deal.campaign_timeline)}</span>
           </div>
           <div class="deal-card-meta">
             <span>Approved: <strong>${c.approved}/${c.total}</strong> &middot; Dispatched: <strong>${c.published}</strong></span>
-            <span class="mono-val cost-zero">$0.00</span>
+            <span class="mono-val cost-zero">Agency Cost: $0.00</span>
           </div>
           <div class="deal-card-actions">
             ${primaryAction}
             <button type="button" class="btn btn-secondary btn-sm" onclick="openMeeting('${deal.id}')">Inspect</button>
+            ${
+              isDraft
+                ? `<label class="select-draft-label">
+                     <input type="checkbox" ${checked} onchange="toggleParallelSelect('${deal.id}', this.checked)" />
+                     Parallel
+                   </label>`
+                : ""
+            }
           </div>
         </article>
       `;
     })
     .join("");
+}
+
+function toggleParallelSelect(dealId, isChecked) {
+  if (isChecked) {
+    if (state.selectedParallelIds.size >= 4) {
+      toast("COO Capacity Limit: Select up to 4 client companies in parallel.", "error");
+      renderPipeline();
+      return;
+    }
+    state.selectedParallelIds.add(dealId);
+  } else {
+    state.selectedParallelIds.delete(dealId);
+  }
+  renderPipeline();
+}
+
+function selectAllDraftsForParallel() {
+  const drafts = state.deals.filter((d) => d.status === "DRAFT").slice(0, 4);
+  state.selectedParallelIds = new Set(drafts.map((d) => d.id));
+  renderPipeline();
 }
 
 // ---- Deal Meeting Room ----
@@ -217,8 +311,8 @@ async function loadMeetingRoom(explicitId) {
     container.innerHTML = `
       <div class="empty-state">
         <h2>Deal Meeting Room Is Empty</h2>
-        <p>Log a signed business deal first, then command your agents to prepare social posts, TikTok/YouTube MP4 promo videos, and $0 growth ideas.</p>
-        <button type="button" class="btn btn-primary" onclick="openDealModal()">+ Log Signed Deal</button>
+        <p>Onboard a client company with 5 CEO inputs, then summon your 6 AI departments to present the full marketing campaign for your approval.</p>
+        <button type="button" class="btn btn-primary" onclick="openDealModal()">+ Onboard Client Company</button>
       </div>
     `;
     return;
@@ -230,35 +324,38 @@ async function loadMeetingRoom(explicitId) {
   renderMeetingRoom();
 }
 
+function matchesMeetingFilter(item, filter) {
+  if (filter === "all") return true;
+  if (filter === "strategy") return ["ops_timeline", "brand_creative", "strategy_cro"].includes(item.kind);
+  if (filter === "social") return ["social_thread", "social_post"].includes(item.kind);
+  if (filter === "video") return item.kind === "video_promo";
+  if (filter === "pr_influencer") return ["pr_press", "influencer_schedule"].includes(item.kind);
+  if (filter === "geo_acq") return ["geo_seo", "paid_email", "analytics_ops"].includes(item.kind);
+  return true;
+}
+
 function renderMeetingRoom() {
   const deal = state.activeDeal;
   const container = document.getElementById("meeting-container");
   if (!deal) return;
 
   const deliverables = deal.deliverables || [];
-  const filtered = deliverables.filter((d) => {
-    if (state.meetingFilter === "all") return true;
-    if (state.meetingFilter === "social") return d.kind === "social_thread" || d.kind === "social_post";
-    if (state.meetingFilter === "video") return d.kind === "video_promo";
-    if (state.meetingFilter === "promo") return d.kind === "promo_idea";
-    return true;
-  });
-
+  const filtered = deliverables.filter((d) => matchesMeetingFilter(d, state.meetingFilter));
   const c = deal.counts || { total: 0, approved: 0, pending: 0, published: 0 };
   const isTerminated = deal.status === "TERMINATED";
+
   const dealSwitcher = state.deals
     .map(
       (d) =>
-        `<option value="${d.id}" ${d.id === deal.id ? "selected" : ""}>${esc(d.partner_name)} — ${esc(d.title)}</option>`
+        `<option value="${d.id}" ${d.id === deal.id ? "selected" : ""}>${d.pod_slot ? `[Pod ${d.pod_slot}] ` : ""}${esc(d.company_name)} — ${esc(d.product_offering.slice(0, 34))}</option>`
     )
     .join("");
 
-  // Context-sensitive CEO executive commands
   let ceoButtons = "";
   if (deal.status === "DRAFT") {
     ceoButtons = `
       <button type="button" class="btn btn-primary" id="btn-prepare-pitch" onclick="prepareDealPitch('${deal.id}')">
-        Command Agents: Prepare Pitch &amp; Render MP4s ($0)
+        Summon All 6 Departments &amp; Render MP4s ($0)
       </button>
     `;
   } else if (deal.status === "IN_MEETING") {
@@ -267,18 +364,18 @@ function renderMeetingRoom() {
       <button type="button" class="btn btn-approve" id="btn-activate-deal" onclick="activateDeal('${deal.id}')" ${c.approved === 0 ? "disabled" : ""}>
         CEO Sign-Off &amp; Activate Campaign (${c.approved} Approved)
       </button>
-      <button type="button" class="btn btn-secondary" onclick="prepareDealPitch('${deal.id}')">Regenerate Pitch</button>
+      <button type="button" class="btn btn-secondary" onclick="prepareDealPitch('${deal.id}')">Regenerate All</button>
     `;
   } else if (deal.status === "ACTIVE") {
     ceoButtons = `
       <button type="button" class="btn btn-approve" onclick="dispatchAllApproved('${deal.id}')">Dispatch All Approved Now</button>
       <button type="button" class="btn btn-amber" onclick="pauseDeal('${deal.id}')">Pause Campaign</button>
-      <button type="button" class="btn btn-danger-outline" onclick="terminateDeal('${deal.id}')">Terminate Deal</button>
+      <button type="button" class="btn btn-danger-outline" onclick="terminateDeal('${deal.id}')">Terminate Client</button>
     `;
   } else if (deal.status === "PAUSED") {
     ceoButtons = `
       <button type="button" class="btn btn-approve" onclick="activateDeal('${deal.id}')">Resume / Activate Campaign</button>
-      <button type="button" class="btn btn-danger-outline" onclick="terminateDeal('${deal.id}')">Terminate Deal</button>
+      <button type="button" class="btn btn-danger-outline" onclick="terminateDeal('${deal.id}')">Terminate Client</button>
     `;
   }
 
@@ -288,19 +385,19 @@ function renderMeetingRoom() {
       ? `
       <div class="strategy-brief">
         <div>
-          <span class="eyebrow">CHIEF STRATEGIST (VANGUARD) &middot; ${esc(strat.campaign_codename || "LAUNCH PLAN")}</span>
-          <p style="margin:8px 0 12px; font-weight:600; font-size:0.96rem;">${esc(strat.core_angle)}</p>
-          <div class="eyebrow">KEY ANGLES</div>
+          <span class="eyebrow">STRATEGY &amp; CREATIVE BRIEF &middot; ${esc(strat.campaign_codename || "LAUNCH")} &middot; ${esc(strat.creative_qa_score || "")}</span>
+          <p style="margin:8px 0 10px; font-weight:600; font-size:0.95rem;">${esc(strat.core_angle)}</p>
+          <div class="eyebrow">BRAND NAME &amp; CREATIVE IDEAS (CREATIVE DIRECTOR AUTEUR)</div>
           <ul class="strategy-list">
-            ${(strat.key_hooks || []).map((h) => `<li>${esc(h)}</li>`).join("")}
+            ${(strat.brand_creative_ideas || []).map((idea) => `<li>${esc(idea)}</li>`).join("")}
           </ul>
         </div>
         <div>
-          <span class="eyebrow">PROPOSED ROLLOUT CADENCE (LOCKED UNTIL CEO ACTIVATION)</span>
+          <span class="eyebrow">CAMPAIGN ROLLOUT ACROSS ${esc(deal.campaign_timeline)} (LOCKED UNTIL CEO APPROVAL)</span>
           <ul class="strategy-list">
             ${(strat.rollout_cadence || []).map((r) => `<li>${esc(r)}</li>`).join("")}
           </ul>
-          ${deal.ceo_notes ? `<div class="ceo-feedback-note"><strong>CEO Brief Note:</strong> ${esc(deal.ceo_notes)}</div>` : ""}
+          ${deal.ceo_notes ? `<div class="ceo-feedback-note"><strong>CEO Directive:</strong> ${esc(deal.ceo_notes)}</div>` : ""}
         </div>
       </div>
     `
@@ -309,8 +406,8 @@ function renderMeetingRoom() {
   const deliverablesHtml = !deliverables.length
     ? `
       <div class="empty-state">
-        <h2>Agents Standing By for Your Command</h2>
-        <p>This signed deal is in <strong>DRAFT</strong>. Click the command button above to summon VANGUARD, DISPATCH, FRAMEWORKS, and CATALYST to pitch social posts, rendered TikTok/YouTube MP4s, and $0 promotion ideas.</p>
+        <h2>All 6 Departments Standing By for Your Command</h2>
+        <p>This client company is in <strong>DRAFT</strong>. Click the button above to assign a Client Pod and have your 18 AI agents build the social strategy, brand creative ideas, PR, influencer meeting schedule, GEO/SEO kit, paid/email plan, and 9:16 MP4 videos.</p>
       </div>
     `
     : filtered.map((item) => renderDeliverableCard(deal, item, isTerminated)).join("");
@@ -319,13 +416,18 @@ function renderMeetingRoom() {
     <div class="meeting-header-card">
       <div class="meeting-header-top">
         <div style="flex:1; min-width:260px;">
-          <span class="eyebrow">DEAL-BASE BOARDROOM &middot; ${esc(deal.partner_name)}</span>
-          <h1 class="meeting-deal-title">${esc(deal.title)}</h1>
-          <p style="margin:8px 0 0; color:var(--text-secondary); max-width:740px;">${esc(deal.deal_summary)}</p>
+          <span class="eyebrow">CLIENT DEAL MEETING &middot; ${deal.pod_slot ? `POD ${deal.pod_slot} OF 4` : "UNASSIGNED POD"} &middot; ${esc(deal.company_name)}</span>
+          <h1 class="meeting-deal-title">${esc(deal.company_name)} &mdash; ${esc(deal.product_offering)}</h1>
+          <p style="margin:6px 0 0; color:var(--text-secondary); max-width:760px;">${esc(deal.company_overview)}</p>
+          <div class="intake-chips">
+            <span class="pill">CLIENT BUDGET: ${esc(formatMoney(deal.client_budget_usd))}</span>
+            <span class="pill">TIMEFRAME: ${esc(deal.campaign_timeline)}</span>
+            <span class="pill">AUDIENCE: ${esc((deal.target_audience || "").slice(0, 65))}</span>
+          </div>
         </div>
         <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
           ${formatStatusBadge(deal.status)}
-          <select id="meeting-deal-select" aria-label="Switch Deal" style="min-width:240px;" onchange="openMeeting(this.value)">
+          <select id="meeting-deal-select" aria-label="Switch Client Company" style="min-width:255px;" onchange="openMeeting(this.value)">
             ${dealSwitcher}
           </select>
         </div>
@@ -335,7 +437,7 @@ function renderMeetingRoom() {
         <div class="command-bar-left">${ceoButtons}</div>
         <div class="command-bar-right">
           <span class="mono-val">Approved: ${c.approved}/${c.total}</span>
-          <span class="mono-val cost-zero">Budget: $0.00</span>
+          <span class="mono-val cost-zero">Agency Spend: $0.00</span>
         </div>
       </div>
     </div>
@@ -346,10 +448,12 @@ function renderMeetingRoom() {
       deliverables.length
         ? `
       <div class="filter-tabs">
-        <button type="button" class="tab-btn ${state.meetingFilter === "all" ? "active" : ""}" onclick="setMeetingFilter('all')">All Pitches (${deliverables.length})</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "all" ? "active" : ""}" onclick="setMeetingFilter('all')">All (${deliverables.length})</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "strategy" ? "active" : ""}" onclick="setMeetingFilter('strategy')">Strategy, Brand &amp; Ops</button>
         <button type="button" class="tab-btn ${state.meetingFilter === "social" ? "active" : ""}" onclick="setMeetingFilter('social')">Social Posts</button>
-        <button type="button" class="tab-btn ${state.meetingFilter === "video" ? "active" : ""}" onclick="setMeetingFilter('video')">Videos (TikTok / YouTube MP4)</button>
-        <button type="button" class="tab-btn ${state.meetingFilter === "promo" ? "active" : ""}" onclick="setMeetingFilter('promo')">$0 Promo Ideas</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "video" ? "active" : ""}" onclick="setMeetingFilter('video')">Videos (MP4)</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "pr_influencer" ? "active" : ""}" onclick="setMeetingFilter('pr_influencer')">PR &amp; Influencer Meetings</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "geo_acq" ? "active" : ""}" onclick="setMeetingFilter('geo_acq')">GEO, SEO, Paid &amp; Analytics</button>
       </div>
     `
         : ""
@@ -362,9 +466,7 @@ function renderMeetingRoom() {
 function renderDeliverableCard(deal, item, isTerminated) {
   const isVideo = item.kind === "video_promo";
   const meta = item.metadata || {};
-  const hashtags = (item.hashtags || [])
-    .map((h) => `<span class="hashtag">${esc(h)}</span>`)
-    .join("");
+  const hashtags = (item.hashtags || []).map((h) => `<span class="hashtag">${esc(h)}</span>`).join("");
 
   let contentHtml = "";
   if (isVideo && item.media_url) {
@@ -383,7 +485,7 @@ function renderDeliverableCard(deal, item, isTerminated) {
           </div>
           <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
             <a class="btn btn-secondary btn-sm" href="${esc(item.media_url)}" download="${esc(item.platform)}_${esc(item.id)}_v${item.version}.mp4">Download MP4</a>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="copyText(${JSON.stringify(meta.caption || item.body)})">Copy Caption</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="copyDeliverable('${item.id}', true)">Copy Caption</button>
           </div>
         </div>
         <div>
@@ -394,16 +496,7 @@ function renderDeliverableCard(deal, item, isTerminated) {
       </div>
     `;
   } else {
-    const promoBadges =
-      item.kind === "promo_idea"
-        ? `<div class="platform-pills" style="margin-bottom:10px;">
-            <span class="pill">IMPACT: ${esc(meta.expected_impact || "High")}</span>
-            <span class="pill">EFFORT: ${esc(meta.effort || "Low")}</span>
-            <span class="pill">COST: $0.00</span>
-          </div>`
-        : "";
     contentHtml = `
-      ${promoBadges}
       <pre class="copy-block">${esc(item.body)}</pre>
       ${hashtags ? `<div class="hashtag-row">${hashtags}</div>` : ""}
     `;
@@ -418,7 +511,7 @@ function renderDeliverableCard(deal, item, isTerminated) {
 
   const shareLink =
     item.share_intent_url && item.approval_status === "APPROVED"
-      ? `<a class="btn btn-secondary btn-sm" href="${esc(item.share_intent_url)}" target="_blank" rel="noopener noreferrer">Open ${esc(item.platform.toUpperCase())} Composer &rarr;</a>`
+      ? `<a class="btn btn-secondary btn-sm" href="${esc(item.share_intent_url)}" target="_blank" rel="noopener noreferrer">Open ${esc(item.platform.toUpperCase())} &rarr;</a>`
       : "";
 
   const pubResultNote =
@@ -431,7 +524,7 @@ function renderDeliverableCard(deal, item, isTerminated) {
       <div class="deliverable-head">
         <div>
           <div class="deliverable-meta-row">
-            <span class="pill">${esc(item.platform)}</span>
+            <span class="pill pill-ink">${esc(item.department || "Agency")}</span>
             <span class="pill">${esc(formatKindLabel(item.kind))}</span>
             <span class="pill">v${item.version}</span>
             <span class="eyebrow">${esc(item.agent_role)}</span>
@@ -463,14 +556,14 @@ function renderDeliverableCard(deal, item, isTerminated) {
           `
               : ""
           }
-          <button type="button" class="btn btn-secondary btn-sm" onclick="copyText(${JSON.stringify(item.body)})">Copy</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="copyDeliverable('${item.id}')">Copy</button>
           ${shareLink}
           ${dispatchBtn}
         </div>
       </div>
 
       <div class="revision-drawer hidden" id="rev-box-${item.id}">
-        <input type="text" id="rev-input-${item.id}" placeholder="Give your CEO revision directive (e.g., 'Make the opening hook bolder and mention 24/7 AI coverage')..." />
+        <input type="text" id="rev-input-${item.id}" placeholder="Give your CEO revision directive to ${esc(item.agent_role)}..." />
         <button type="button" class="btn btn-primary btn-sm" onclick="submitRevision('${item.id}')">Send to Agent</button>
       </div>
     </article>
@@ -490,12 +583,48 @@ function toggleRevisionBox(id) {
   }
 }
 
+// ---- Org Chart View ----
+
+function renderOrgChart() {
+  const container = document.getElementById("orgchart-grid");
+  const depts = (state.overview && state.overview.departments) || [];
+  if (!depts.length) return;
+
+  container.innerHTML = depts
+    .map(
+      (dept) => `
+      <section class="org-dept-panel">
+        <div class="org-dept-header">
+          <h2 class="org-dept-title">${esc(dept.name)}</h2>
+          <span class="pill">Medium-Agency Equivalent: ${esc(dept.human_equivalent)}</span>
+        </div>
+        <div class="org-roles-grid">
+          ${dept.roles
+            .map(
+              (r) => `
+            <article class="org-role-card ${r.type === "human" ? "ceo-role" : ""}">
+              <div class="roster-head">
+                <strong>${esc(r.title)}</strong>
+                <span class="pill ${r.type === "human" ? "" : "pill-ink"}">${esc(r.codename)} &middot; ${esc(r.cost)}</span>
+              </div>
+              <p class="roster-focus">${esc(r.description)}</p>
+            </article>
+          `
+            )
+            .join("")}
+        </div>
+      </section>
+    `
+    )
+    .join("");
+}
+
 // ---- CEO Actions ----
 
 async function seedDemoDeal() {
   try {
     const res = await api("/api/deals/seed-demo", { method: "POST" });
-    toast("Sample signed deal logged in DRAFT. Command agents when ready.", "success");
+    toast("Sample client company onboarded in DRAFT. Launch when ready.", "success");
     await refreshAll();
     openMeeting(res.deal.id);
   } catch (err) {
@@ -503,18 +632,55 @@ async function seedDemoDeal() {
   }
 }
 
+async function seedParallelClients() {
+  try {
+    const res = await api("/api/deals/seed-parallel-demo", { method: "POST" });
+    state.selectedParallelIds = new Set((res.deals || []).map((d) => d.id));
+    toast("Loaded 3 independent client companies! Click 'Run Parallel Pitch Now' to launch all 3 together.", "success");
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function runParallelPitch() {
+  const ids = Array.from(state.selectedParallelIds);
+  if (!ids.length) {
+    toast("Select 1 to 4 draft client companies first.", "error");
+    return;
+  }
+  const btn = document.getElementById("btn-run-parallel");
+  try {
+    btn.disabled = true;
+    btn.textContent = `Running ${ids.length} Client Pods in Parallel...`;
+    toast(`COO assigned ${ids.length} parallel pods. All 6 departments preparing campaigns & MP4s at $0.00...`);
+    const res = await api("/api/deals/prepare-parallel", {
+      method: "POST",
+      body: JSON.stringify({ deal_ids: ids }),
+    });
+    state.selectedParallelIds.clear();
+    toast(`All ${res.deals.length} client Deal Meetings are ready for CEO review!`, "success");
+    await refreshAll();
+  } catch (err) {
+    toast(err.message, "error");
+    await refreshAll();
+  } finally {
+    if (btn) btn.textContent = "Run Parallel Pitch Now ($0)";
+  }
+}
+
 async function prepareDealPitch(dealId) {
   try {
-    toast("Summoning agents & rendering 9:16 MP4 promos at $0.00...");
+    toast("Summoning all 6 departments & rendering 9:16 MP4 promos at $0.00...");
     const btn = document.getElementById("btn-prepare-pitch");
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "Agents Working & Rendering Videos...";
+      btn.textContent = "All 6 Departments Working & Rendering Videos...";
     }
     const res = await api(`/api/deals/${dealId}/prepare-meeting`, { method: "POST" });
     state.activeDealId = dealId;
     state.activeDeal = res.deal;
-    toast("Deal Meeting ready! All posts, MP4 videos, and promo ideas await CEO approval.", "success");
+    toast("Full-agency Deal Meeting ready! Review & approve deliverables as CEO.", "success");
     await refreshAll();
     if (state.view !== "meeting") {
       switchView("meeting");
@@ -548,12 +714,12 @@ async function submitRevision(id) {
     return;
   }
   try {
-    toast("Sending CEO directive back to owning agent...");
+    toast("Sending CEO directive back to owning department...");
     await api(`/api/deliverables/${id}/revise`, {
       method: "POST",
       body: JSON.stringify({ feedback }),
     });
-    toast("Revised asset submitted to Deal Meeting for CEO review!", "success");
+    toast("Revised deliverable submitted back to Deal Meeting!", "success");
     await refreshAll();
   } catch (err) {
     toast(err.message, "error");
@@ -573,7 +739,7 @@ async function approveAll(dealId) {
 async function activateDeal(dealId) {
   try {
     await api(`/api/deals/${dealId}/activate`, { method: "POST" });
-    toast("CEO Sign-Off recorded. Campaign is now ACTIVE!", "success");
+    toast("CEO Sign-Off recorded. Client campaign is now ACTIVE!", "success");
     await refreshAll();
   } catch (err) {
     toast(err.message, "error");
@@ -583,7 +749,7 @@ async function activateDeal(dealId) {
 async function pauseDeal(dealId) {
   try {
     await api(`/api/deals/${dealId}/pause`, { method: "POST" });
-    toast("Campaign paused by CEO command.");
+    toast("Client campaign paused by CEO command (pod freed).");
     await refreshAll();
   } catch (err) {
     toast(err.message, "error");
@@ -593,7 +759,7 @@ async function pauseDeal(dealId) {
 async function terminateDeal(dealId) {
   try {
     await api(`/api/deals/${dealId}/terminate`, { method: "POST" });
-    toast("Deal permanently terminated by CEO command.");
+    toast("Client engagement permanently terminated by CEO command.");
     await refreshAll();
   } catch (err) {
     toast(err.message, "error");
@@ -603,7 +769,7 @@ async function terminateDeal(dealId) {
 async function dispatchDeliverable(id) {
   try {
     await api(`/api/deliverables/${id}/dispatch`, { method: "POST" });
-    toast("Deliverable dispatched cleanly at $0.00!", "success");
+    toast("Deliverable dispatched cleanly at $0.00 agency cost!", "success");
     await refreshAll();
     if (state.view === "queue") loadQueue();
   } catch (err) {
@@ -614,7 +780,7 @@ async function dispatchDeliverable(id) {
 async function dispatchAllApproved(dealId) {
   try {
     const res = await api(`/api/deals/${dealId}/dispatch-approved`, { method: "POST" });
-    toast(`Dispatched ${res.dispatched_count} CEO-approved asset(s) at $0.00!`, "success");
+    toast(`Dispatched ${res.dispatched_count} CEO-approved deliverable(s)!`, "success");
     await refreshAll();
   } catch (err) {
     toast(err.message, "error");
@@ -627,7 +793,7 @@ async function toggleKillSwitch() {
     if (frozen) {
       await api("/api/ceo/resume", {
         method: "POST",
-        body: JSON.stringify({ reason: "CEO resumed agency operations." }),
+        body: JSON.stringify({ reason: "CEO resumed full agency operations." }),
       });
       toast("Agency operations resumed under CEO command.", "success");
     } else {
@@ -635,7 +801,7 @@ async function toggleKillSwitch() {
         method: "POST",
         body: JSON.stringify({ reason: "Immediate global halt ordered by CEO." }),
       });
-      toast("KILL SWITCH ACTIVATED: All campaigns paused & agents frozen.", "error");
+      toast("KILL SWITCH ACTIVATED: All campaigns paused & 18 AI agents frozen.", "error");
     }
     await refreshAll();
   } catch (err) {
@@ -650,7 +816,15 @@ function copyText(text) {
   );
 }
 
-// ---- Queue, Ledger, Config Views ----
+function copyDeliverable(id, captionOnly = false) {
+  const deliverables = (state.activeDeal && state.activeDeal.deliverables) || [];
+  const item = deliverables.find((d) => d.id === id);
+  if (!item) return;
+  const text = captionOnly ? ((item.metadata && item.metadata.caption) || item.body) : item.body;
+  copyText(text || "");
+}
+
+// ---- Queue, Ledger, Config ----
 
 async function loadQueue() {
   const container = document.getElementById("queue-list");
@@ -660,7 +834,7 @@ async function loadQueue() {
     container.innerHTML = `
       <div class="empty-state">
         <h2>No CEO-Approved Assets in Queue</h2>
-        <p>Approve posts, videos, or promo ideas inside a Deal Meeting and activate the deal to unlock execution here.</p>
+        <p>Approve deliverables inside a client Deal Meeting and activate the campaign to unlock execution here.</p>
       </div>
     `;
     return;
@@ -673,13 +847,14 @@ async function loadQueue() {
         <article class="queue-item">
           <div>
             <div class="deliverable-meta-row" style="margin-bottom:4px;">
-              <span class="pill">${esc(item.platform)}</span>
+              ${item.pod_slot ? `<span class="pill pill-ink">POD ${item.pod_slot}</span>` : ""}
+              <span class="pill">${esc(item.department || "Agency")}</span>
               <span class="pill">${esc(formatKindLabel(item.kind))}</span>
               ${formatStatusBadge(item.deal_status)}
               ${formatStatusBadge(item.publish_status)}
             </div>
             <strong>${esc(item.title)}</strong>
-            <div class="hint-text">${esc(item.partner_name)} &mdash; ${esc(item.deal_title)} &middot; Window: ${esc(item.scheduled_for || "On Command")}</div>
+            <div class="hint-text">${esc(item.company_name || "")} &middot; Window: ${esc(item.scheduled_for || "On Command")}</div>
           </div>
           <div class="deliverable-meta-row">
             ${item.media_url ? `<a class="btn btn-secondary btn-sm" href="${esc(item.media_url)}" download>Download MP4</a>` : ""}
@@ -694,7 +869,7 @@ async function loadQueue() {
 
 async function loadLedger() {
   const tbody = document.getElementById("ledger-tbody");
-  const res = await api("/api/ledger?limit=100");
+  const res = await api("/api/ledger?limit=120");
   const rows = res.ledger || [];
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="4" style="text-align:center; color:var(--text-muted); padding:28px;">No commands recorded yet.</td></tr>`;
@@ -718,21 +893,6 @@ async function loadConfig() {
   const cfg = await api("/api/config");
   document.getElementById("cfg-provider").value = cfg.llm_provider || "studio_zero";
 
-  const rosterEl = document.getElementById("roster-list");
-  rosterEl.innerHTML = (cfg.roster || [])
-    .map(
-      (a) => `
-      <div class="roster-card">
-        <div class="roster-head">
-          <strong>${esc(a.name)}</strong>
-          <span class="pill">${esc(a.codename)} &middot; ${esc(a.cost)}</span>
-        </div>
-        <p class="roster-focus">${esc(a.focus)}</p>
-      </div>
-    `
-    )
-    .join("");
-
   const connEl = document.getElementById("connector-status-grid");
   connEl.innerHTML = Object.entries(cfg.connectors || {})
     .map(
@@ -749,18 +909,18 @@ async function loadConfig() {
     .join("");
 }
 
-// ---- Deal Intake Modal ----
+// ---- Client Intake Modal ----
 
 function openDealModal() {
   document.getElementById("deal-modal").classList.remove("hidden");
-  document.getElementById("deal-title").focus();
+  document.getElementById("deal-company").focus();
 }
 
 function closeDealModal() {
   document.getElementById("deal-modal").classList.add("hidden");
 }
 
-// ---- Bootstrap Event Listeners ----
+// ---- Bootstrap ----
 
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".nav-item").forEach((btn) => {
@@ -772,6 +932,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-close-modal").addEventListener("click", closeDealModal);
   document.getElementById("btn-cancel-modal").addEventListener("click", closeDealModal);
   document.getElementById("btn-seed-demo").addEventListener("click", seedDemoDeal);
+  document.getElementById("btn-seed-parallel").addEventListener("click", seedParallelClients);
+  document.getElementById("btn-select-all-drafts").addEventListener("click", selectAllDraftsForParallel);
+  document.getElementById("btn-run-parallel").addEventListener("click", runParallelPitch);
   document.getElementById("btn-kill-switch").addEventListener("click", toggleKillSwitch);
   document.getElementById("btn-resume-banner").addEventListener("click", toggleKillSwitch);
   document.getElementById("btn-refresh-queue").addEventListener("click", loadQueue);
@@ -780,24 +943,19 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("new-deal-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.target;
-    const platforms = Array.from(form.querySelectorAll('input[name="platforms"]:checked')).map((c) => c.value);
     const payload = {
-      title: form.title.value.trim(),
-      partner_name: form.partner_name.value.trim(),
-      deal_summary: form.deal_summary.value.trim(),
-      value_proposition: form.value_proposition.value.trim(),
-      target_audience: form.target_audience.value.trim(),
-      tone: form.tone.value.trim(),
-      cta: form.cta.value.trim(),
+      company_name: form.company_name.value.trim(),
+      company_overview: form.company_overview.value.trim(),
+      product_offering: form.product_offering.value.trim(),
+      client_budget_usd: Number(form.client_budget_usd.value || 0),
+      campaign_timeline: form.campaign_timeline.value.trim() || "30 days",
       ceo_notes: form.ceo_notes.value.trim(),
-      platforms: platforms.length ? platforms : ["x", "tiktok", "youtube"],
-      budget_usd: 0.0,
     };
     try {
       const res = await api("/api/deals", { method: "POST", body: JSON.stringify(payload) });
       form.reset();
       closeDealModal();
-      toast("Signed deal logged in DRAFT. Open Deal Meeting to summon agents.", "success");
+      toast(`Onboarded '${payload.company_name}' in DRAFT. Summon all 6 departments when ready.`, "success");
       await refreshAll();
       openMeeting(res.deal.id);
     } catch (err) {

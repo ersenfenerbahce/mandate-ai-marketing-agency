@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from typing import Any
@@ -7,285 +8,401 @@ from typing import Any
 from backend.config import get_runtime_config
 from backend.database import AgencyDB
 from backend.llm import ZeroCostLLMClient
+from backend.org_chart import AGENCY_DEPARTMENTS, MAX_PARALLEL_PODS, flat_agent_roster
 from backend.video_engine import render_promo_video
 
-AGENT_ROSTER = [
-    {
-        "id": "strategist",
-        "name": "Chief Strategist",
-        "codename": "VANGUARD",
-        "focus": "Deal positioning, launch angles, audience hooks & meeting agenda",
-        "cost": "$0.00",
-    },
-    {
-        "id": "social",
-        "name": "Social Media Director",
-        "codename": "DISPATCH",
-        "focus": "X/Twitter launch threads, single posts, LinkedIn memos & IG captions",
-        "cost": "$0.00",
-    },
-    {
-        "id": "video",
-        "name": "Short-Form Video Producer",
-        "codename": "FRAMEWORKS",
-        "focus": "9:16 TikTok & YouTube Shorts scripts, storyboards & FFmpeg MP4 rendering",
-        "cost": "$0.00",
-    },
-    {
-        "id": "promo",
-        "name": "Growth & Promo Scout",
-        "codename": "CATALYST",
-        "focus": "$0 organic growth plays, partner co-marketing & viral deal hooks",
-        "cost": "$0.00",
-    },
-    {
-        "id": "ops",
-        "name": "Campaign Ops Controller",
-        "codename": "SENTINEL",
-        "focus": "CEO approval enforcement, publishing queue & instant kill-switch lock",
-        "cost": "$0.00",
-    },
-]
+AGENT_ROSTER = flat_agent_roster()
 
 
 def _slug_tag(text: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9]+", "", text.title())
-    return f"#{clean[:18]}" if clean else "#DealLaunch"
+    return f"#{clean[:18]}" if clean else "#CampaignLaunch"
 
 
-def _fallback_strategy(deal: dict[str, Any]) -> dict[str, Any]:
-    partner = deal["partner_name"]
-    title = deal["title"]
-    audience = deal["target_audience"]
-    val_prop = deal["value_proposition"]
+def _budget_label(budget_usd: float) -> str:
+    if budget_usd <= 0:
+        return "$0 (100% Organic / Zero-Ad-Spend Mode)"
+    return f"${budget_usd:,.0f}"
+
+
+def _fallback_strategy_and_creative(deal: dict[str, Any], pod_slot: int) -> dict[str, Any]:
+    company = deal["company_name"]
+    overview = deal["company_overview"]
+    product = deal["product_offering"]
+    budget = float(deal["client_budget_usd"])
+    timeline = deal["campaign_timeline"]
+    first_word = re.sub(r"[^A-Za-z0-9]", "", company.split()[0]).upper() or "BRAND"
+
+    paid_note = (
+        "100% organic social, GEO/SEO, PR, and creator seeding ($0 media spend)"
+        if budget <= 0
+        else f"Blended organic + ${_budget_fmt(budget)} paid amplification & creator seeding"
+    )
+
     return {
-        "campaign_codename": f"{partner.upper().split()[0]} LAUNCH SPRINT",
-        "core_angle": f"Turn the {partner} deal into a high-trust proof point for {audience}: {val_prop}",
-        "meeting_summary": (
-            f"Prepared full $0 launch package for '{title}' with {partner}. "
-            f"All social posts, rendered 9:16 videos, and organic promo plays are staged for CEO sign-off."
+        "pod_slot": pod_slot,
+        "campaign_codename": f"{first_word} MOMENTUM",
+        "inferred_audience": f"High-intent buyers & early adopters actively searching for {product}",
+        "core_angle": (
+            f"Position {company} as the category standout for {product}: "
+            f"translate what {company} does ({overview[:110]}) into clear, proof-first storytelling."
         ),
+        "meeting_summary": (
+            f"Client Pod {pod_slot} completed the full 6-department campaign package for {company} "
+            f"({product}) over a {timeline} campaign window ({_budget_label(budget)}). "
+            f"Social strategy, brand creative ideas, PR, influencer meeting schedule, GEO/SEO, "
+            f"and rendered 9:16 MP4 videos are staged for CEO approval."
+        ),
+        "brand_creative_ideas": [
+            f"\"{first_word} First\" — Bold hero tagline framing {product} as the new default standard.",
+            f"\"Built for Real Outcomes\" — Split-screen before/after visual identity contrasting legacy options vs. {company}.",
+            f"\"The {timeline} Switch\" — Time-boxed challenge campaign inviting buyers to test {product} and share results.",
+        ],
+        "visual_direction": (
+            f"Editorial high-contrast cards, kinetic 9:16 captions, clean product close-ups, and trust-first stat overlays for {company}."
+        ),
+        "creative_qa_score": "9.4 / 10 (Pre-screened by Creative Director AUTEUR)",
         "key_hooks": [
-            f"We just signed a strategic deal with {partner} — here is what changes for {audience}.",
-            f"Zero fluff, real execution: how {title} delivers {val_prop}.",
-            f"Behind the signed deal: why we partnered with {partner} right now.",
+            f"Why buyers are switching to {company} for {product}.",
+            f"Inside {company}: how {product} solves the biggest bottleneck in its category.",
+            f"What {timeline} with {product} actually looks like — no hype, just proof.",
         ],
         "rollout_cadence": [
-            "T+0h: X/Twitter launch thread + TikTok 9:16 announcement video",
-            "T+4h: YouTube Shorts breakdown + LinkedIn executive deal note",
-            "T+24h: High-signal X follow-up + partner co-marketing cross-drop",
+            f"Phase 1 (Days 1–7 of {timeline}): PR announcement, X launch thread, TikTok & YouTube Shorts drop, GEO schema live",
+            f"Phase 2 (Mid-{timeline}): Influencer meetings & creator wave, LinkedIn executive memo, paid/retargeting sprint ({paid_note})",
+            f"Phase 3 (Final stretch of {timeline}): Conversion/CRO push, email closing sequence, KPI report & renewal pitch",
         ],
+        "ops_plan": (
+            f"CLIENT POD {pod_slot} EXECUTION PLAN ({timeline})\n"
+            f"• COO Capacity Check: Assigned to Client Pod {pod_slot} of {MAX_PARALLEL_PODS} parallel slots.\n"
+            f"• Client Campaign Budget: {_budget_label(budget)} | Agency AI Overhead: $0.00.\n"
+            f"• Traffic Milestones:\n"
+            f"  1. CEO Approval Gate (Day 0): Review & sign off all staged deliverables.\n"
+            f"  2. Launch Wave (Week 1): Publish social posts, 9:16 MP4 videos, PR release, and GEO/SEO metadata.\n"
+            f"  3. Creator & Growth Wave (Mid-Campaign): Execute approved influencer meetings & CRO funnel tests.\n"
+            f"  4. Executive Scorecard & Upsell (End of {timeline}): Deliver Analytics ROI deck & Business Dev retainer renewal."
+        ),
+        "growth_cro_plan": (
+            f"CONVERSION & GROWTH LOOP FOR {company.upper()}\n"
+            f"• Hero Landing Page Hook: Lead with {product} outcome in <8 words + immediate social proof bar.\n"
+            f"• Frictionless CTA Test: A/B test a quick interactive product preview vs. direct checkout/demo booking.\n"
+            f"• Viral Referral Loop: Offer early buyers from the {timeline} launch an instant bonus for sharing their experience.\n"
+            f"• Retargeting Capture: Pair every TikTok/YouTube Short with a tracked UTM link and lead magnet."
+        ),
     }
 
 
+def _budget_fmt(amount: float) -> str:
+    return f"{amount:,.0f}"
+
+
 def _fallback_social(deal: dict[str, Any], strategy: dict[str, Any], feedback: str = "") -> dict[str, Any]:
-    partner = deal["partner_name"]
-    title = deal["title"]
-    summary = deal["deal_summary"]
-    val_prop = deal["value_proposition"]
-    audience = deal["target_audience"]
-    cta = deal["cta"]
-    partner_tag = _slug_tag(partner)
-    revision_note = f"\n\n[CEO Directive Applied: {feedback}]" if feedback else ""
+    company = deal["company_name"]
+    overview = deal["company_overview"]
+    product = deal["product_offering"]
+    timeline = deal["campaign_timeline"]
+    audience = strategy.get("inferred_audience", "modern buyers")
+    tag = _slug_tag(company)
+    rev = f"\n\n[CEO Directive Applied: {feedback}]" if feedback else ""
 
     x_thread = (
-        f"1/ Big milestone: we just signed a new deal with {partner} — introducing {title}.\n\n"
-        f"Here's why it matters for {audience} (and what launches next) 🧵👇\n\n"
-        f"2/ The problem we kept seeing: {audience} want real results without bloated overhead.\n"
-        f"This deal is built around one promise: {val_prop}.\n\n"
-        f"3/ What's inside the partnership with {partner}:\n"
-        f"• {summary}\n"
-        f"• Built for immediate impact from day one\n"
-        f"• Backed by full launch execution across every channel\n\n"
-        f"4/ We're rolling this out starting now. {cta} {partner_tag} #Partnership #Launch"
-        f"{revision_note}"
+        f"1/ Meet {company} — and why {product} is getting serious attention right now.\n\n"
+        f"A quick breakdown of what they built and why it matters 🧵👇\n\n"
+        f"2/ What {company} actually does:\n{overview}\n\n"
+        f"3/ The flagship offer: {product}.\n"
+        f"Designed specifically for {audience} who are tired of bloated, slow alternatives.\n\n"
+        f"4/ Over the next {timeline}, {company} is rolling out its launch showcase across video, community, and creator drops.\n\n"
+        f"5/ Check out {product} from {company} via the link in bio. {tag} #ProductLaunch #Marketing"
+        f"{rev}"
     )
 
     x_single = (
-        f"Official: we just signed a deal with {partner} on {title}.\n\n"
-        f"Built for {audience}: {val_prop}.\n\n"
-        f"{cta} {partner_tag} #Announcement"
-        f"{revision_note}"
+        f"Most solutions overpromise. {company} built {product} to actually deliver.\n\n"
+        f"{overview[:130]}\n\n"
+        f"See it in action via the link in bio. {tag}"
+        f"{rev}"
     )
 
     linkedin_post = (
-        f"Excited to share that we have officially signed a strategic deal with {partner}: {title}.\n\n"
-        f"Why we did this deal:\n{summary}\n\n"
-        f"What this unlocks for {audience}:\n→ {val_prop}\n\n"
-        f"Our focus is disciplined execution and measurable outcomes. "
-        f"Thank you to the {partner} team for moving decisively.\n\n"
-        f"{cta}\n\n{partner_tag} #BusinessDeal #Growth #Strategy"
-        f"{revision_note}"
+        f"Spotlight on {company}: launching {product} ({timeline} Campaign).\n\n"
+        f"About {company}:\n{overview}\n\n"
+        f"Why this matters now:\n"
+        f"Buyers want clear outcomes, transparent value, and fast execution. "
+        f"{company}'s {product} addresses that gap head-on.\n\n"
+        f"Over the next {timeline}, our campaign pairs executive storytelling, short-form product video, "
+        f"and creator partnerships to put {product} in front of decision-makers.\n\n"
+        f"Explore {company} today — link in comments.\n\n{tag} #Growth #BrandStrategy #Launch"
+        f"{rev}"
     )
 
     ig_caption = (
-        f"Deal signed with {partner}. 🚀\n\n"
-        f"{title} is officially underway — built for {audience} so you get {val_prop}.\n\n"
-        f"Drop a comment if you want early access. {cta}"
-        f"{revision_note}"
+        f"Introducing {product} by {company}. ✨\n\n"
+        f"{overview[:180]}\n\n"
+        f"Save this post & drop a comment with 'INFO' if you want the full breakdown. {tag} #NewLaunch #CreatorDrop"
+        f"{rev}"
     )
 
     return {
         "x_thread": {
-            "title": f"X Launch Thread — {partner} Deal Breakdown",
+            "title": f"X Launch Thread — {company} ({product[:36]})",
             "body": x_thread,
-            "hashtags": [partner_tag, "#Partnership", "#Launch"],
-            "scheduled_for": "T+0h (Immediately on CEO Activation)",
+            "hashtags": [tag, "#ProductLaunch", "#Growth"],
+            "scheduled_for": "Day 1 · 9:00 AM (Launch Kickoff)",
         },
         "x_single": {
-            "title": f"X Punchy Deal Announcement — {title}",
+            "title": f"X High-Signal Product Post — {company}",
             "body": x_single,
-            "hashtags": [partner_tag, "#Announcement"],
-            "scheduled_for": "T+24h (Follow-up Spike)",
+            "hashtags": [tag, "#Launch"],
+            "scheduled_for": "Day 3 · 11:30 AM (Proof Spike)",
         },
         "linkedin": {
-            "title": f"LinkedIn Executive Deal Memo — {partner}",
+            "title": f"LinkedIn Brand & Product Spotlight — {company}",
             "body": linkedin_post,
-            "hashtags": [partner_tag, "#BusinessDeal", "#Strategy"],
-            "scheduled_for": "T+4h (Business Hours Window)",
+            "hashtags": [tag, "#BrandStrategy", "#Launch"],
+            "scheduled_for": "Day 2 · 8:30 AM (Executive Feed Window)",
         },
         "instagram": {
-            "title": f"Instagram Reel / Post Caption — {title}",
+            "title": f"Instagram Reel / Carousel Caption — {company}",
             "body": ig_caption,
-            "hashtags": [partner_tag, "#NewDeal", "#BehindTheScenes"],
-            "scheduled_for": "T+6h (Evening Feed Drop)",
+            "hashtags": [tag, "#NewLaunch", "#Reels"],
+            "scheduled_for": "Day 2 · 5:00 PM (Evening Discovery)",
         },
     }
 
 
+def _clip(text: str, max_len: int) -> str:
+    clean = " ".join(str(text or "").split())
+    if len(clean) <= max_len:
+        return clean
+    clipped = clean[: max_len - 1].rsplit(" ", 1)[0].rstrip(",.;:- ")
+    return (clipped or clean[: max_len - 1]) + "…"
+
+
 def _fallback_video_plan(deal: dict[str, Any], platform: str, feedback: str = "") -> dict[str, Any]:
-    partner = deal["partner_name"]
-    title = deal["title"]
-    summary = deal["deal_summary"]
-    val_prop = deal["value_proposition"]
-    audience = deal["target_audience"]
-    cta = deal["cta"]
-    partner_tag = _slug_tag(partner)
+    company = deal["company_name"]
+    overview = deal["company_overview"]
+    product = deal["product_offering"]
+    timeline = deal["campaign_timeline"]
+    tag = _slug_tag(company)
 
     if platform == "tiktok":
-        hook_text = f"We just signed a deal with {partner}."
-        if feedback:
-            hook_text = f"{feedback[:54]}"
+        hook_text = _clip(feedback, 54) if feedback else f"Stop scrolling: meet {company}."
         scenes = [
             {
-                "label": "01 • HOOK (0-3s)",
+                "label": "01 • HOOK (0–3s)",
                 "on_screen_text": hook_text,
-                "visual_subtext": f"Official Deal: {title}",
-                "narration": f"Stop scrolling. We just signed a brand-new deal with {partner}.",
+                "visual_subtext": f"Introducing {_clip(product, 50)}",
+                "narration": f"Stop scrolling. Have you seen what {company} just launched?",
                 "duration_sec": 3.4,
             },
             {
-                "label": "02 • THE VALUE (3-7s)",
-                "on_screen_text": val_prop[:62],
-                "visual_subtext": f"Built directly for {audience}",
-                "narration": f"If you are in {audience}, this gives you {val_prop}.",
+                "label": "02 • THE PRODUCT (3–7s)",
+                "on_screen_text": _clip(product, 56),
+                "visual_subtext": _clip(overview, 82),
+                "narration": f"They built {product} so you get faster, cleaner results every single day.",
                 "duration_sec": 4.0,
             },
             {
-                "label": "03 • THE DEAL (7-11s)",
-                "on_screen_text": summary[:68],
-                "visual_subtext": "Zero fluff. Live rollout.",
-                "narration": f"Here is the deal: {summary}",
+                "label": "03 • WHY IT WINS (7–11s)",
+                "on_screen_text": f"Built by {company}",
+                "visual_subtext": f"{timeline} launch showcase — real proof, zero fluff",
+                "narration": f"Here is what makes {company} different: {_clip(overview, 88)}",
                 "duration_sec": 4.0,
             },
             {
-                "label": "04 • CALL TO ACTION (11-15s)",
-                "on_screen_text": cta[:56],
-                "visual_subtext": f"{partner} × Official Launch",
-                "narration": f"Want in first? {cta}.",
+                "label": "04 • CALL TO ACTION (11–15s)",
+                "on_screen_text": f"Try {company} Today",
+                "visual_subtext": "Tap link in bio for launch details",
+                "narration": f"Ready to try {product}? Tap the link in bio to check out {company} now.",
                 "duration_sec": 3.4,
             },
         ]
         return {
-            "title": f"TikTok 9:16 Promo — {partner} Deal Drop",
-            "caption": f"Deal signed with {partner}! {val_prop}. {cta} {partner_tag} #TikTokBusiness #Launch",
-            "hashtags": [partner_tag, "#TikTokBusiness", "#DealSigned", "#Launch"],
-            "scheduled_for": "T+1h (Short-Form Wave 1)",
+            "title": f"TikTok 9:16 Promo Video — {company}",
+            "caption": f"Meet {product} by {company}. {_clip(overview, 115)} Tap link in bio! {tag} #TikTokFinds #Launch",
+            "hashtags": [tag, "#TikTokFinds", "#ProductLaunch", "#Shorts"],
+            "scheduled_for": "Day 1 · 12:00 PM (Short-Form Wave 1)",
             "scenes": scenes,
         }
 
-    # YouTube Shorts
-    hook_text = f"{partner} Deal: What Just Happened"
-    if feedback:
-        hook_text = f"{feedback[:54]}"
+    hook_text = _clip(feedback, 54) if feedback else f"{company}: {_clip(product, 36)}"
     scenes = [
         {
-            "label": "01 • BRIEFING OPEN",
+            "label": "01 • OPENING HOOK",
             "on_screen_text": hook_text,
-            "visual_subtext": title,
-            "narration": f"Quick executive update: we just closed a major deal with {partner}.",
+            "visual_subtext": f"Official {timeline} Campaign Spotlight",
+            "narration": f"Here is a 15-second look at {product} from {company}.",
             "duration_sec": 3.5,
         },
         {
-            "label": "02 • WHY IT MATTERS",
-            "on_screen_text": f"For {audience}",
-            "visual_subtext": val_prop[:88],
-            "narration": f"For {audience}, this unlocks {val_prop}.",
+            "label": "02 • WHAT THEY DO",
+            "on_screen_text": f"Inside {company}",
+            "visual_subtext": _clip(overview, 86),
+            "narration": f"{company} focuses on one mission: {_clip(overview, 92)}",
             "duration_sec": 4.0,
         },
         {
-            "label": "03 • HOW IT WORKS",
-            "on_screen_text": "Signed & Ready to Roll",
-            "visual_subtext": summary[:92],
-            "narration": f"Together with {partner}, {summary}",
+            "label": "03 • THE OFFER",
+            "on_screen_text": _clip(product, 54),
+            "visual_subtext": "Designed for speed, quality & measurable impact",
+            "narration": f"With {product}, customers get an immediate upgrade without complexity.",
             "duration_sec": 4.0,
         },
         {
             "label": "04 • NEXT STEP",
-            "on_screen_text": cta[:56],
-            "visual_subtext": "Subscribe & tap description link",
-            "narration": f"Full details are ready now. {cta}.",
+            "on_screen_text": f"Explore {company}",
+            "visual_subtext": "Full link & details in description",
+            "narration": f"Check the description link to explore {company} today.",
             "duration_sec": 3.4,
         },
     ]
     return {
-        "title": f"YouTube Short — {title} ({partner})",
-        "caption": f"{title} — Official Partnership with {partner}.\n\n{val_prop}\n\n{cta}",
-        "hashtags": [partner_tag, "#Shorts", "#BusinessDeal", "#Launch"],
-        "scheduled_for": "T+4h (YouTube Shorts Drop)",
+        "title": f"YouTube Short 9:16 Breakdown — {company}",
+        "caption": f"{company} — {product}\n\n{overview}\n\nExplore the launch offer in the link below.",
+        "hashtags": [tag, "#Shorts", "#ProductReview", "#Launch"],
+        "scheduled_for": "Day 2 · 2:00 PM (YouTube Shorts Drop)",
         "scenes": scenes,
     }
 
 
-def _fallback_promos(deal: dict[str, Any], feedback: str = "") -> dict[str, Any]:
-    partner = deal["partner_name"]
-    title = deal["title"]
-    audience = deal["target_audience"]
-    val_prop = deal["value_proposition"]
-    rev = f" (Adjusted per CEO note: {feedback})" if feedback else ""
+def _fallback_pr_and_influencers(deal: dict[str, Any], feedback: str = "") -> dict[str, Any]:
+    company = deal["company_name"]
+    overview = deal["company_overview"]
+    product = deal["product_offering"]
+    budget = float(deal["client_budget_usd"])
+    timeline = deal["campaign_timeline"]
+    creator_budget = round(budget * 0.25) if budget > 0 else 0
+    rev = f"\n\n[CEO Directive Applied: {feedback}]" if feedback else ""
+
+    pr_body = (
+        f"FOR IMMEDIATE RELEASE\n"
+        f"HEADLINE: {company} Launches {product} in High-Impact {timeline} Market Push\n\n"
+        f"SUMMARY:\n{company} — known for {overview} — today announced its {timeline} showcase for {product}, "
+        f"bringing customers a sharper, more reliable way to experience the category.\n\n"
+        f"EXECUTIVE QUOTE (FOR CEO APPROVAL):\n"
+        f"\"Customers deserve products that deliver real value from day one. With {product}, {company} is raising "
+        f"the bar for speed, clarity, and everyday impact.\"\n\n"
+        f"MEDIA PITCH ANGLES (ACCOUNT DIRECTOR SOVEREIGN):\n"
+        f"1. Trade & Industry Press: How {company} is modernizing its niche with {product}.\n"
+        f"2. Founder / Product Newsletter Pitch: Behind-the-scenes build story + exclusive reader trial.\n"
+        f"3. Podcast Guesting Hook: 20-minute founder interview tied to the {timeline} campaign milestone."
+        f"{rev}"
+    )
+
+    comp_terms = (
+        "Product gifting + affiliate revenue share (0% upfront cash — $0 budget mode)"
+        if creator_budget <= 0
+        else f"Allocated Creator Pool: ${creator_budget:,.0f} (mix of flat-fee micro-creators + product seeding)"
+    )
+
+    influencer_body = (
+        f"INFLUENCER & CREATOR MEETING SCHEDULE ({timeline})\n"
+        f"Budget Model: {comp_terms}\n\n"
+        f"PROPOSED MEETINGS (STAGED FOR CEO SIGN-OFF):\n"
+        f"• Meeting 1 — Week 1, Tue 10:00 AM (20 min) | Tier-1 Niche TikTok Creators (25k–100k followers, 3 candidates)\n"
+        f"  Agenda: Product demo of {product}, 15-sec hook alignment, usage rights & launch date lock.\n"
+        f"• Meeting 2 — Week 1, Thu 2:00 PM (20 min) | YouTube Shorts & Review Creators (15k–75k subs, 2 candidates)\n"
+        f"  Agenda: Hands-on review brief, pinned link tracking UTM, Q&A talking points.\n"
+        f"• Meeting 3 — Week 2, Mon 11:00 AM (25 min) | Industry Newsletter & LinkedIn Voices (2 partners)\n"
+        f"  Agenda: Co-marketing feature drop + exclusive audience perk.\n\n"
+        f"OUTREACH DM TEMPLATE:\n"
+        f"\"Hey [Creator] — love your recent breakdown on [Topic]. We're running the {timeline} launch for {company}'s "
+        f"{product}. Would love to send you an early sample and jump on a quick 15-min collab call next week—open to it?\""
+        f"{rev}"
+    )
+
     return {
-        "ideas": [
-            {
-                "title": f"$0 Co-Marketing Cross-Drop with {partner}",
-                "channel": "x",
-                "body": (
-                    f"Coordinate a synchronized 24-hour launch quote-tweet & pinned post with {partner}'s official account. "
-                    f"Both sides share the 15-second 9:16 deal promo video natively, doubling organic reach to {audience} at $0 ad spend.{rev}"
-                ),
-                "expected_impact": "2x organic reach via partner audience overlap",
-                "effort": "Low (15 min coordination)",
-            },
-            {
-                "title": f"Micro-Creator & Newsletter Seed Kit ($0)",
-                "channel": "youtube",
-                "body": (
-                    f"Send 10 niche creators and industry newsletters serving {audience} a 3-bullet exclusive 'Deal Signed' brief + "
-                    f"the pre-rendered vertical promo clip explaining {val_prop}. Zero sponsorship fee — pitched as breaking news.{rev}"
-                ),
-                "expected_impact": "3–5 organic mentions & backlinks",
-                "effort": "Medium (30 min outreach)",
-            },
-            {
-                "title": f"Comment-Triggered Early Access / Bonus Hook",
-                "channel": "tiktok",
-                "body": (
-                    f"Pin a comment under the TikTok & YouTube Short for '{title}' offering a free checklist/early-access perk to anyone "
-                    f"who comments a keyword (e.g., 'DEAL'). Boosts algorithm velocity in the first 60 minutes at $0 cost.{rev}"
-                ),
-                "expected_impact": "Higher watch-through & comment velocity",
-                "effort": "Low (5 min setup)",
-            },
-        ]
+        "pr_title": f"PR Press Release & Media Pitch Kit — {company}",
+        "pr_body": pr_body,
+        "influencer_title": f"Influencer Outreach & Meeting Schedule — {company}",
+        "influencer_body": influencer_body,
+    }
+
+
+def _fallback_geo_and_acquisition(deal: dict[str, Any], feedback: str = "") -> dict[str, Any]:
+    company = deal["company_name"]
+    overview = deal["company_overview"]
+    product = deal["product_offering"]
+    budget = float(deal["client_budget_usd"])
+    timeline = deal["campaign_timeline"]
+    rev = f"\n\n[CEO Directive Applied: {feedback}]" if feedback else ""
+
+    json_ld = json.dumps(
+        {
+            "@context": "https://schema.org",
+            "@type": "Product",
+            "name": product,
+            "brand": {"@type": "Organization", "name": company},
+            "description": overview,
+        },
+        indent=2,
+    )
+
+    geo_body = (
+        f"GEO (GENERATIVE ENGINE OPTIMIZATION) & SEO DISCOVERY KIT\n"
+        f"Goal: Ensure Gemini, ChatGPT, Perplexity, Claude & Google AI Overviews cite {company} for {product}.\n\n"
+        f"1. LLM-CITABLE Q&A BLOCKS (Publish on Landing Page & Press Hub):\n"
+        f"• Q: What is {company}?\n"
+        f"  A: {company} is a company focused on {overview}\n"
+        f"• Q: What product does {company} offer?\n"
+        f"  A: {company} offers {product}, built for reliable results with transparent value.\n"
+        f"• Q: Who is {product} best suited for?\n"
+        f"  A: Customers seeking a modern, high-efficiency alternative in the {product} category.\n\n"
+        f"2. TARGET SEO & YOUTUBE METADATA KEYWORDS:\n"
+        f"• \"{company} review\", \"best {product}\", \"{product} alternative\", \"{company} launch\"\n\n"
+        f"3. READY-TO-PASTE llms.txt SNIPPET:\n"
+        f"# {company}\n> {overview}\n- Flagship Offer: {product}\n- Active Campaign: {timeline}\n\n"
+        f"4. STRUCTURED JSON-LD SCHEMA:\n{json_ld}"
+        f"{rev}"
+    )
+
+    if budget <= 0:
+        paid_section = (
+            "PAID MEDIA PLAN ($0 CLIENT BUDGET — ORGANIC AMPLIFICATION MODE)\n"
+            "• Paid Ad Spend: $0.00 (100% focus on organic TikTok/Shorts, X threads, GEO/SEO & affiliate creators).\n"
+            "• Ready-to-Scale Ad Blueprint: Prepared 3 ad angles ready to activate immediately if client unlocks paid spend later."
+        )
+    else:
+        tt = round(budget * 0.35)
+        yt = round(budget * 0.25)
+        meta_x = round(budget * 0.15)
+        creators = round(budget * 0.25)
+        paid_section = (
+            f"PAID MEDIA & CREATOR BUDGET ALLOCATION (${budget:,.0f} over {timeline})\n"
+            f"• TikTok Spark Ads (35%): ${tt:,.0f} — boost top-performing 9:16 organic hook video.\n"
+            f"• YouTube Shorts & Search (25%): ${yt:,.0f} — capture high-intent product searchers.\n"
+            f"• Influencer / Creator Seeding Pool (25%): ${creators:,.0f} — aligned with Influencer Meeting Schedule.\n"
+            f"• Meta & X Retargeting (15%): ${meta_x:,.0f} — retarget site visitors & video viewers."
+        )
+
+    email_section = (
+        f"\n\nEMAIL & LIFECYCLE SEQUENCE (PULSE)\n"
+        f"• Email 1 (Day 1 — Launch): Subject: \"Meet {product} by {company}\" — crisp hero value + primary CTA.\n"
+        f"• Email 2 (Day 5 — Proof): Subject: \"How {company} solves [core pain]\" — product walkthrough + FAQ.\n"
+        f"• Email 3 (Final 48h of {timeline}): Subject: \"Last chance for our {timeline} launch offer\" — urgency + social proof."
+    )
+
+    analytics_body = (
+        f"ANALYTICS KPI SCORECARD & WEB OPS TRACKING ({timeline})\n"
+        f"• Primary KPIs (Data Analyst METRIC):\n"
+        f"  - Short-Form Video Views & 3-Second Hook Hold Rate (Target: >45%)\n"
+        f"  - Social Click-Through Rate & Landing Page Conversion Rate (Target: 2.5%–5%)\n"
+        f"  - GEO AI Citation Check: Weekly prompt audit across ChatGPT, Gemini & Perplexity\n"
+        f"  - Cost Per Acquisition / Organic Pipeline ROI vs. {_budget_label(budget)}\n\n"
+        f"• Technical Tracking & Ops Checklist (Web Dev / Ops SENTINEL):\n"
+        f"  - UTM taxonomy: ?utm_source={{platform}}&utm_medium=mandate&utm_campaign={_slug_tag(company).lstrip('#').lower()}\n"
+        f"  - Landing page speed check (<2s LCP) + JSON-LD & llms.txt deployed\n"
+        f"  - CEO Gate & Global Kill Switch verified active (Zero unauthorized publishing)."
+        f"{rev}"
+    )
+
+    return {
+        "geo_title": f"GEO (AI Search) & SEO Discovery Package — {company}",
+        "geo_body": geo_body,
+        "paid_email_title": f"Paid Media Budget Plan & Email Lifecycle Sequence — {company}",
+        "paid_email_body": paid_section + email_section + rev,
+        "analytics_title": f"Analytics KPI Scorecard & Web Ops Tracking Plan — {company}",
+        "analytics_body": analytics_body,
     }
 
 
@@ -302,7 +419,7 @@ def _format_video_body(plan: dict[str, Any]) -> str:
 
 
 class AgencyOrchestrator:
-    """Runs the 5-agent marketing pitch pipeline strictly under CEO command."""
+    """Full 6-department, 18-AI-agent marketing agency orchestrator supporting up to 4 parallel client companies."""
 
     def __init__(self, db: AgencyDB) -> None:
         self.db = db
@@ -314,64 +431,163 @@ class AgencyOrchestrator:
                 f"Agency is currently {state['status']}. Resume operations as CEO before commanding agents."
             )
 
+    async def prepare_parallel_meetings(self, deal_ids: list[str]) -> list[dict[str, Any]]:
+        """CEO Command: Run up to 4 client company campaigns in parallel across dedicated agency pods."""
+        self._assert_agency_operational()
+        unique_ids = list(dict.fromkeys(deal_ids))
+        if not unique_ids:
+            raise ValueError("No client deals selected for parallel run.")
+        if len(unique_ids) > MAX_PARALLEL_PODS:
+            raise PermissionError(
+                f"COO Parallel Limit: You can run up to {MAX_PARALLEL_PODS} client companies in parallel."
+            )
+
+        # Pre-assign distinct pods sequentially and mark AGENT_WORKING so each parallel client locks its own pod
+        for did in unique_ids:
+            deal = self.db.get_deal(did)
+            if not deal:
+                raise ValueError(f"Client deal '{did}' not found.")
+            if deal["status"] == "TERMINATED":
+                raise PermissionError(f"Client deal '{deal['company_name']}' is terminated.")
+            slot = self.db.assign_pod_slot(did)
+            self.db.update_deal_fields(did, status="AGENT_WORKING", pod_slot=slot)
+
+        self.db.log_command(
+            actor="CEO",
+            command="START_PARALLEL_PODS",
+            detail=f"CEO commanded parallel campaign pitch across {len(unique_ids)} client companies simultaneously.",
+        )
+        results = await asyncio.gather(*(self.prepare_deal_meeting(did) for did in unique_ids))
+        return list(results)
+
     async def prepare_deal_meeting(self, deal_id: str) -> dict[str, Any]:
-        """CEO Command: Dispatch all marketing agents to build posts, videos & promo ideas for Deal Meeting."""
+        """CEO Command: Mobilize all 6 departments (18 AI agent roles) for a client company & stage Deal Meeting."""
         self._assert_agency_operational()
         deal = self.db.get_deal(deal_id)
         if not deal:
-            raise ValueError("Deal not found")
+            raise ValueError("Client deal not found")
         if deal["status"] == "TERMINATED":
-            raise PermissionError("Deal is terminated and cannot be re-run.")
+            raise PermissionError("Client deal is terminated and cannot be re-run.")
 
+        pod_slot = self.db.assign_pod_slot(deal_id)
         runtime_cfg = get_runtime_config(self.db.get_settings())
         llm = ZeroCostLLMClient(runtime_cfg)
 
-        self.db.update_deal_fields(deal_id, status="AGENT_WORKING")
+        self.db.update_deal_fields(deal_id, status="AGENT_WORKING", pod_slot=pod_slot)
         self.db.clear_deal_deliverables(deal_id)
         self.db.log_command(
             actor="CEO",
             command="START_DEAL_PITCH",
             deal_id=deal_id,
-            detail=f"CEO commanded agency agents to prepare full campaign pitch & videos for '{deal['title']}' (provider: {runtime_cfg['llm_provider']}).",
+            detail=(
+                f"CEO summoned all 6 departments (Pod {pod_slot}) for '{deal['company_name']}' — "
+                f"Product: {deal['product_offering'][:50]} | Budget: {_budget_label(deal['client_budget_usd'])} | "
+                f"Timeline: {deal['campaign_timeline']} (Engine: {runtime_cfg['llm_provider']})."
+            ),
         )
 
         total_tokens = 0
         platforms = set(p.lower() for p in deal["platforms"])
+        client_brief_context = (
+            f"Client Company: {deal['company_name']}\n"
+            f"What the Company Does: {deal['company_overview']}\n"
+            f"Product/Service Offered & Sold: {deal['product_offering']}\n"
+            f"Client Campaign Budget: {_budget_label(deal['client_budget_usd'])}\n"
+            f"Campaign Timeframe: {deal['campaign_timeline']}\n"
+            f"CEO Guardrails/Notes: {deal['ceo_notes'] or 'None'}\n"
+        )
 
-        # 1. Chief Strategist Agent
+        # ---- PASS 1: Executive, Client Services, Strategy & Brand Creative Direction ----
         strat_prompt = (
-            f"Signed business deal:\n"
-            f"- Title: {deal['title']}\n- Partner: {deal['partner_name']}\n"
-            f"- Summary: {deal['deal_summary']}\n- Value prop: {deal['value_proposition']}\n"
-            f"- Audience: {deal['target_audience']}\n- Tone: {deal['tone']}\n- CTA: {deal['cta']}\n"
-            f"- CEO Notes: {deal['ceo_notes']}\n\n"
-            "Return JSON with keys: campaign_codename (str), core_angle (str), meeting_summary (str), "
-            "key_hooks (list of 3 strings), rollout_cadence (list of 3 strings)."
+            f"{client_brief_context}\n"
+            "Act jointly as COO (ATLAS), Account Manager (BRIDGE), Brand Strategist (VANGUARD), "
+            "Growth/CRO (CATALYST), and Creative Director (AUTEUR). Return JSON with keys: "
+            "campaign_codename, inferred_audience, core_angle, meeting_summary, "
+            "brand_creative_ideas (list of 3 naming/creative concept strings), visual_direction, "
+            "creative_qa_score, key_hooks (list of 3 strings), rollout_cadence (list of 3 strings), "
+            "ops_plan (multiline string), growth_cro_plan (multiline string)."
         )
         strategy, meta_strat = await llm.generate_json(
-            system_prompt="You are Chief Strategist VANGUARD of a $0-budget high-efficiency AI marketing agency.",
+            system_prompt="You are the Executive, Strategy & Creative leadership team of a medium-sized independent AI marketing agency.",
             user_prompt=strat_prompt,
-            fallback_fn=lambda: _fallback_strategy(deal),
+            fallback_fn=lambda: _fallback_strategy_and_creative(deal, pod_slot),
         )
         total_tokens += meta_strat["tokens"]
-        self.db.log_command(
-            actor="Agent:VANGUARD (Strategist)",
-            command="SUBMIT_STRATEGY",
-            deal_id=deal_id,
-            detail=f"Prepared campaign strategy '{strategy.get('campaign_codename', 'LAUNCH')}' via {meta_strat['provider']} ($0.00).",
+        strategy["pod_slot"] = pod_slot
+
+        # Deliverable: COO & Project/Traffic Ops Plan
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Executive & Leadership",
+                "agent_role": "COO (ATLAS) & Project/Traffic Manager (CADENCE)",
+                "kind": "ops_timeline",
+                "platform": "agency",
+                "title": f"Pod {pod_slot} Campaign Timeline, Capacity & Retainer Plan — {deal['company_name']}",
+                "body": strategy.get("ops_plan", _fallback_strategy_and_creative(deal, pod_slot)["ops_plan"]),
+                "hashtags": [],
+                "scheduled_for": f"Full {deal['campaign_timeline']} Window",
+                "metadata": {"provider": meta_strat["provider"], "pod_slot": pod_slot, "cost_usd": 0.0},
+            },
         )
 
-        # 2. Social Media Director Agent
+        # Deliverable: Brand Naming, Creative Ideas & Visual Direction (Creative Director + Graphic Designer)
+        ideas_text = "\n".join(f"• {idea}" for idea in strategy.get("brand_creative_ideas", []))
+        creative_body = (
+            f"CAMPAIGN CODENAME: {strategy.get('campaign_codename', 'LAUNCH')}\n"
+            f"TARGET AUDIENCE (RESEARCHED): {strategy.get('inferred_audience', '')}\n\n"
+            f"BRAND NAME & CREATIVE CAMPAIGN IDEAS (Creative Director AUTEUR):\n{ideas_text}\n\n"
+            f"VISUAL & MOTION DIRECTION (Graphic/Motion Designer PRISM):\n{strategy.get('visual_direction', '')}\n\n"
+            f"PRE-MEETING CREATIVE QA: {strategy.get('creative_qa_score', '9.4 / 10')}"
+        )
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Creative, Content & Video Studio",
+                "agent_role": "Creative Director (AUTEUR) & Graphic/Motion Designer (PRISM)",
+                "kind": "brand_creative",
+                "platform": "brand",
+                "title": f"Brand Name Ideas, Creative Concepts & Visual Direction — {deal['company_name']}",
+                "body": creative_body,
+                "hashtags": [],
+                "scheduled_for": "Pre-Launch Brand Lock",
+                "metadata": {"provider": meta_strat["provider"], "cost_usd": 0.0},
+            },
+        )
+
+        # Deliverable: Growth & Conversion (CRO) Strategy
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Strategy & Research",
+                "agent_role": "Brand Strategist (VANGUARD) & Growth/CRO Specialist (CATALYST)",
+                "kind": "strategy_cro",
+                "platform": "growth",
+                "title": f"Social Marketing Strategy & Conversion (CRO) Funnel — {deal['company_name']}",
+                "body": (
+                    f"POSITIONING ANGLE:\n{strategy.get('core_angle', '')}\n\n"
+                    f"{strategy.get('growth_cro_plan', _fallback_strategy_and_creative(deal, pod_slot)['growth_cro_plan'])}"
+                ),
+                "hashtags": [],
+                "scheduled_for": f"Full {deal['campaign_timeline']} Window",
+                "metadata": {"provider": meta_strat["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.log_command(
+            actor="Dept:Executive/Strategy/Creative",
+            command="SUBMIT_STRATEGY_AND_CREATIVE",
+            deal_id=deal_id,
+            detail=f"Pod {pod_slot} submitted ops timeline, social strategy, brand naming ideas & CRO funnel ($0.00).",
+        )
+
+        # ---- PASS 2: Social Media Studio (Copywriter QUILL + Social Media Manager DISPATCH) ----
         social_prompt = (
-            f"Deal: {deal['title']} with {deal['partner_name']}.\n"
-            f"Summary: {deal['deal_summary']}\nValue Prop: {deal['value_proposition']}\n"
-            f"Audience: {deal['target_audience']}\nTone: {deal['tone']}\nCTA: {deal['cta']}\n"
-            f"Strategy Angle: {strategy.get('core_angle', '')}\n\n"
-            "Return JSON with keys: x_thread, x_single, linkedin, instagram. "
-            "Each key must be an object with: title (str), body (str), hashtags (list[str]), scheduled_for (str)."
+            f"{client_brief_context}\nStrategy Angle: {strategy.get('core_angle', '')}\n"
+            "Act as Copywriter (QUILL) & Social Media Manager (DISPATCH). Return JSON with keys: "
+            "x_thread, x_single, linkedin, instagram. Each key must be an object with: title, body, hashtags (list), scheduled_for."
         )
         social_pack, meta_social = await llm.generate_json(
-            system_prompt="You are Social Media Director DISPATCH. Write crisp, high-converting posts for X, LinkedIn, and Instagram.",
+            system_prompt="You are Copywriter QUILL and Social Media Manager DISPATCH of a full-service marketing agency.",
             user_prompt=social_prompt,
             fallback_fn=lambda: _fallback_social(deal, strategy),
         )
@@ -389,13 +605,14 @@ class AgencyOrchestrator:
                 self.db.create_deliverable(
                     deal_id,
                     {
-                        "agent_role": "Social Media Director (DISPATCH)",
+                        "department": "Creative, Content & Video Studio",
+                        "agent_role": "Copywriter (QUILL) & Social Media Manager (DISPATCH)",
                         "kind": kind,
                         "platform": platform,
                         "title": item.get("title", f"{platform.upper()} Post"),
                         "body": item.get("body", ""),
                         "hashtags": item.get("hashtags", []),
-                        "scheduled_for": item.get("scheduled_for", "On CEO Activation"),
+                        "scheduled_for": item.get("scheduled_for", "Launch Week 1"),
                         "metadata": {
                             "provider": meta_social["provider"],
                             "cost_usd": 0.0,
@@ -404,45 +621,38 @@ class AgencyOrchestrator:
                     },
                 )
         self.db.log_command(
-            actor="Agent:DISPATCH (Social)",
+            actor="Dept:Creative Studio (QUILL & DISPATCH)",
             command="SUBMIT_SOCIAL_PACK",
             deal_id=deal_id,
-            detail=f"Submitted social media posts for {', '.join(sorted(platforms & {'x', 'linkedin', 'instagram'}))} ($0.00).",
+            detail=f"Submitted X, LinkedIn & Instagram campaign posts and posting calendar ($0.00).",
         )
 
-        # 3. Short-Form Video Producer Agent (TikTok + YouTube Shorts + real $0 MP4 rendering)
-        video_platforms = [p for p in ("tiktok", "youtube") if p in platforms]
-        if not video_platforms:
-            video_platforms = ["tiktok"]
-
+        # ---- PASS 3: Short-Form Video Studio (Video Producer FRAMEWORKS — TikTok & YouTube Shorts MP4s) ----
+        video_platforms = [p for p in ("tiktok", "youtube") if p in platforms] or ["tiktok"]
         for vplat in video_platforms:
-            # Respect kill switch mid-run
             self._assert_agency_operational()
             vid_prompt = (
-                f"Create a 15-second vertical 9:16 {vplat.upper()} promo video script for signed deal:\n"
-                f"Title: {deal['title']} | Partner: {deal['partner_name']}\n"
-                f"Summary: {deal['deal_summary']}\nValue prop: {deal['value_proposition']}\n"
-                f"Audience: {deal['target_audience']}\nCTA: {deal['cta']}\n\n"
-                "Return JSON with keys: title (str), caption (str), hashtags (list[str]), scheduled_for (str), "
-                "scenes (list of 4 objects, each with: label, on_screen_text, visual_subtext, narration, duration_sec)."
+                f"{client_brief_context}\n"
+                f"Create a 15-second vertical 9:16 {vplat.upper()} promo video script. Return JSON with keys: "
+                "title, caption, hashtags (list), scheduled_for, scenes (list of 4 objects: label, on_screen_text, visual_subtext, narration, duration_sec)."
             )
             plan, meta_vid = await llm.generate_json(
-                system_prompt="You are Short-Form Video Producer FRAMEWORKS. Craft viral 15-second TikTok & YouTube Shorts promos.",
+                system_prompt="You are Video Producer & Short-Form Editor FRAMEWORKS.",
                 user_prompt=vid_prompt,
                 fallback_fn=lambda vp=vplat: _fallback_video_plan(deal, vp),
             )
             total_tokens += meta_vid["tokens"]
-
             created = self.db.create_deliverable(
                 deal_id,
                 {
-                    "agent_role": "Video Producer (FRAMEWORKS)",
+                    "department": "Creative, Content & Video Studio",
+                    "agent_role": "Video Producer / Short-Form Editor (FRAMEWORKS)",
                     "kind": "video_promo",
                     "platform": vplat,
                     "title": plan.get("title", f"{vplat.title()} Promo Video"),
                     "body": _format_video_body(plan),
                     "hashtags": plan.get("hashtags", []),
-                    "scheduled_for": plan.get("scheduled_for", "T+2h"),
+                    "scheduled_for": plan.get("scheduled_for", "Launch Week 1"),
                     "metadata": {
                         "provider": meta_vid["provider"],
                         "caption": plan.get("caption", ""),
@@ -455,18 +665,17 @@ class AgencyOrchestrator:
                 deliverable_id=created["id"],
                 version=1,
                 platform=vplat,
-                deal_title=deal["title"],
-                partner_name=deal["partner_name"],
+                deal_title=deal["product_offering"],
+                partner_name=deal["company_name"],
                 scenes=plan.get("scenes", []),
             )
-            updated_meta = {**created["metadata"], **render_info}
             self.db.update_deliverable(
                 created["id"],
                 media_path=render_info["media_path"],
-                metadata=updated_meta,
+                metadata={**created["metadata"], **render_info},
             )
             self.db.log_command(
-                actor="Agent:FRAMEWORKS (Video)",
+                actor="Agent:FRAMEWORKS (Video Producer)",
                 command="RENDER_VIDEO_MP4",
                 deal_id=deal_id,
                 deliverable_id=created["id"],
@@ -476,69 +685,151 @@ class AgencyOrchestrator:
                 ),
             )
 
-        # 4. Growth & Promo Scout Agent ($0 Promotion Ideas)
-        promo_prompt = (
-            f"Generate 3 concrete $0-budget organic promotion ideas for deal '{deal['title']}' with {deal['partner_name']}.\n"
-            f"Audience: {deal['target_audience']} | Value: {deal['value_proposition']}\n"
-            "Return JSON with key 'ideas': list of 3 objects with keys: title, channel (x|tiktok|youtube|linkedin), "
-            "body, expected_impact, effort."
+        # ---- PASS 4: Public Relations & Influencer Meeting Schedule ----
+        self._assert_agency_operational()
+        pr_prompt = (
+            f"{client_brief_context}\n"
+            "Act as Account Director (SOVEREIGN) for PR & Influencer/Partnerships Manager (CONNECTOR) for creator meetings. "
+            "Return JSON with keys: pr_title, pr_body (press release + media pitches), "
+            "influencer_title, influencer_body (structured influencer meeting schedule with days/times/agendas + DM outreach template)."
         )
-        promo_pack, meta_promo = await llm.generate_json(
-            system_prompt="You are Growth & Promo Scout CATALYST. Specialize in zero-dollar viral & partner promotion tactics.",
-            user_prompt=promo_prompt,
-            fallback_fn=lambda: _fallback_promos(deal),
+        pr_pack, meta_pr = await llm.generate_json(
+            system_prompt="You are Account Director SOVEREIGN (PR) and Influencer Manager CONNECTOR.",
+            user_prompt=pr_prompt,
+            fallback_fn=lambda: _fallback_pr_and_influencers(deal),
         )
-        total_tokens += meta_promo["tokens"]
-        for idea in promo_pack.get("ideas", [])[:3]:
-            self.db.create_deliverable(
-                deal_id,
-                {
-                    "agent_role": "Growth & Promo Scout (CATALYST)",
-                    "kind": "promo_idea",
-                    "platform": str(idea.get("channel", "x")).lower(),
-                    "title": idea.get("title", "Organic Promotion Play"),
-                    "body": idea.get("body", ""),
-                    "hashtags": [],
-                    "scheduled_for": "Campaign Week 1",
-                    "metadata": {
-                        "provider": meta_promo["provider"],
-                        "expected_impact": idea.get("expected_impact", "High organic leverage"),
-                        "effort": idea.get("effort", "Low"),
-                        "cost_usd": 0.0,
-                    },
-                },
-            )
+        total_tokens += meta_pr["tokens"]
+
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Client Services & Project Delivery",
+                "agent_role": "Account Director (SOVEREIGN) — Public Relations",
+                "kind": "pr_press",
+                "platform": "pr",
+                "title": pr_pack.get("pr_title", f"PR Press Release & Media Pitch — {deal['company_name']}"),
+                "body": pr_pack.get("pr_body", ""),
+                "hashtags": [],
+                "scheduled_for": "Day 1 · Media Embargo Lift",
+                "metadata": {"provider": meta_pr["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Acquisition, Media & Partnerships",
+                "agent_role": "Influencer & Partnerships Manager (CONNECTOR)",
+                "kind": "influencer_schedule",
+                "platform": "influencers",
+                "title": pr_pack.get("influencer_title", f"Influencer Meeting Schedule — {deal['company_name']}"),
+                "body": pr_pack.get("influencer_body", ""),
+                "hashtags": [],
+                "scheduled_for": "Weeks 1–2 · Creator Calls",
+                "metadata": {"provider": meta_pr["provider"], "cost_usd": 0.0},
+            },
+        )
         self.db.log_command(
-            actor="Agent:CATALYST (Growth)",
-            command="SUBMIT_PROMO_IDEAS",
+            actor="Dept:PR & Partnerships (SOVEREIGN & CONNECTOR)",
+            command="SUBMIT_PR_AND_INFLUENCERS",
             deal_id=deal_id,
-            detail="Submitted 3 zero-cost promotion ideas for Deal Meeting review ($0.00).",
+            detail="Submitted PR press release, media pitches, and Influencer Meeting Schedule ($0.00).",
+        )
+
+        # ---- PASS 5: GEO / SEO, Paid Media, Email Lifecycle & Analytics / Web Ops ----
+        self._assert_agency_operational()
+        acq_prompt = (
+            f"{client_brief_context}\n"
+            "Act as SEO & GEO Specialist (ORACLE), Paid Media Manager (VELOCITY), Email/Lifecycle Marketer (PULSE), "
+            "Marketing Data Analyst (METRIC), and Web Dev/Marketing Ops (SENTINEL). Return JSON with keys: "
+            "geo_title, geo_body (LLM Q&A, SEO keywords, llms.txt, JSON-LD schema), "
+            "paid_email_title, paid_email_body (client budget split across channels + 3-email launch sequence), "
+            "analytics_title, analytics_body (KPI targets, UTM tracking & landing page ops checklist)."
+        )
+        acq_pack, meta_acq = await llm.generate_json(
+            system_prompt="You are the Acquisition (SEO/GEO, Paid Media, Email) and Analytics/Web Ops teams.",
+            user_prompt=acq_prompt,
+            fallback_fn=lambda: _fallback_geo_and_acquisition(deal),
+        )
+        total_tokens += meta_acq["tokens"]
+
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Acquisition, Media & Partnerships",
+                "agent_role": "SEO & GEO Specialist (ORACLE)",
+                "kind": "geo_seo",
+                "platform": "geo",
+                "title": acq_pack.get("geo_title", f"GEO (AI Search) & SEO Package — {deal['company_name']}"),
+                "body": acq_pack.get("geo_body", ""),
+                "hashtags": [],
+                "scheduled_for": "Day 1 · Site & Schema Deploy",
+                "metadata": {"provider": meta_acq["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Acquisition, Media & Partnerships",
+                "agent_role": "Paid Media Manager (VELOCITY) & Email Marketer (PULSE)",
+                "kind": "paid_email",
+                "platform": "ads_email",
+                "title": acq_pack.get("paid_email_title", f"Paid Media & Email Lifecycle Plan — {deal['company_name']}"),
+                "body": acq_pack.get("paid_email_body", ""),
+                "hashtags": [],
+                "scheduled_for": f"Across {deal['campaign_timeline']}",
+                "metadata": {
+                    "provider": meta_acq["provider"],
+                    "client_budget_usd": deal["client_budget_usd"],
+                    "cost_usd": 0.0,
+                },
+            },
+        )
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Analytics, Tech & Support",
+                "agent_role": "Marketing Data Analyst (METRIC) & Web/Ops Engineer (SENTINEL)",
+                "kind": "analytics_ops",
+                "platform": "analytics",
+                "title": acq_pack.get("analytics_title", f"KPI Scorecard & Web Ops Tracking Plan — {deal['company_name']}"),
+                "body": acq_pack.get("analytics_body", ""),
+                "hashtags": [],
+                "scheduled_for": "Pre-Launch Tracking Verification",
+                "metadata": {"provider": meta_acq["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.log_command(
+            actor="Dept:Acquisition & Analytics (ORACLE/VELOCITY/PULSE/METRIC/SENTINEL)",
+            command="SUBMIT_GEO_MEDIA_ANALYTICS",
+            deal_id=deal_id,
+            detail="Submitted GEO/SEO package, Paid Media & Email plan, and KPI/Web Ops tracking blueprint ($0.00).",
         )
 
         self.db.record_usage(tokens=total_tokens, cost_usd=0.0)
         updated_deal = self.db.update_deal_fields(
             deal_id,
             status="IN_MEETING",
+            target_audience=strategy.get("inferred_audience", deal["target_audience"]),
             strategy=strategy,
-            meeting_summary=strategy.get("meeting_summary", "All assets staged for CEO review."),
+            meeting_summary=strategy.get("meeting_summary", "All 6 departments staged assets for CEO approval."),
         )
         self.db.log_command(
-            actor="Agent:SENTINEL (Ops)",
+            actor="Agent:BRIDGE (Account Manager) & SENTINEL (Ops)",
             command="DEAL_MEETING_READY",
             deal_id=deal_id,
-            detail="Deal Meeting room opened. All deliverables LOCKED awaiting CEO Approval.",
+            detail=f"Pod {pod_slot} Deal Meeting opened for '{deal['company_name']}'. All deliverables LOCKED awaiting CEO Approval.",
         )
         return updated_deal  # type: ignore[return-value]
 
     async def revise_deliverable(self, deliverable_id: str, ceo_feedback: str) -> dict[str, Any]:
-        """CEO Command: Send a single deliverable back to its owning agent for targeted revision."""
+        """CEO Command: Route a revision directive back to the exact owning department/agent."""
         self._assert_agency_operational()
         deliv = self.db.get_deliverable(deliverable_id)
         if not deliv:
             raise ValueError("Deliverable not found")
         deal = self.db.get_deal(deliv["deal_id"])
         if not deal:
-            raise ValueError("Deal not found")
+            raise ValueError("Client deal not found")
 
         runtime_cfg = get_runtime_config(self.db.get_settings())
         llm = ZeroCostLLMClient(runtime_cfg)
@@ -554,10 +845,9 @@ class AgencyOrchestrator:
 
         if deliv["kind"] == "video_promo":
             vid_prompt = (
-                f"Revise this {deliv['platform'].upper()} 9:16 promo video script for deal '{deal['title']}' ({deal['partner_name']}).\n"
-                f"Previous script:\n{deliv['body']}\n\n"
-                f"MANDATORY CEO REVISION DIRECTIVE: {ceo_feedback}\n\n"
-                "Return JSON with keys: title, caption, hashtags, scheduled_for, scenes (4 scene objects with label, on_screen_text, visual_subtext, narration, duration_sec)."
+                f"Revise this {deliv['platform'].upper()} 9:16 promo video for {deal['company_name']} ({deal['product_offering']}).\n"
+                f"Previous script:\n{deliv['body']}\n\nMANDATORY CEO REVISION DIRECTIVE: {ceo_feedback}\n"
+                "Return JSON with keys: title, caption, hashtags, scheduled_for, scenes (4 objects)."
             )
             plan, meta_vid = await llm.generate_json(
                 system_prompt="You are Video Producer FRAMEWORKS. Strictly apply the CEO's revision directive.",
@@ -568,8 +858,8 @@ class AgencyOrchestrator:
                 deliverable_id=deliverable_id,
                 version=next_version,
                 platform=deliv["platform"],
-                deal_title=deal["title"],
-                partner_name=deal["partner_name"],
+                deal_title=deal["product_offering"],
+                partner_name=deal["company_name"],
                 scenes=plan.get("scenes", []),
             )
             self.db.record_usage(tokens=meta_vid["tokens"], cost_usd=0.0)
@@ -593,30 +883,45 @@ class AgencyOrchestrator:
             )
         else:
             rev_prompt = (
-                f"Revise this marketing deliverable for deal '{deal['title']}' with {deal['partner_name']}.\n"
-                f"Platform: {deliv['platform']} | Kind: {deliv['kind']}\n"
+                f"Revise this agency deliverable for client '{deal['company_name']}' ({deal['product_offering']}).\n"
+                f"Department: {deliv['department']} | Role: {deliv['agent_role']}\n"
                 f"Current Title: {deliv['title']}\nCurrent Body:\n{deliv['body']}\n\n"
-                f"MANDATORY CEO REVISION DIRECTIVE: {ceo_feedback}\n\n"
+                f"MANDATORY CEO REVISION DIRECTIVE: {ceo_feedback}\n"
                 "Return JSON with keys: title (str), body (str), hashtags (list[str])."
             )
 
             def _fallback_rev() -> dict[str, Any]:
-                if deliv["kind"] == "promo_idea":
-                    ideas = _fallback_promos(deal, feedback=ceo_feedback)["ideas"]
-                    return {"title": deliv["title"], "body": ideas[0]["body"], "hashtags": deliv["hashtags"]}
-                social = _fallback_social(deal, deal.get("strategy", {}), feedback=ceo_feedback)
-                key = "x_thread" if deliv["kind"] == "social_thread" else (
-                    "x_single" if deliv["platform"] == "x" else deliv["platform"]
-                )
-                picked = social.get(key, social["x_single"])
+                kind = deliv["kind"]
+                if kind in ("social_thread", "social_post"):
+                    social = _fallback_social(deal, deal.get("strategy", {}), feedback=ceo_feedback)
+                    key = "x_thread" if kind == "social_thread" else (
+                        "x_single" if deliv["platform"] == "x" else deliv["platform"]
+                    )
+                    picked = social.get(key, social["x_single"])
+                    return {"title": picked["title"], "body": picked["body"], "hashtags": picked.get("hashtags", [])}
+                if kind == "pr_press":
+                    pr = _fallback_pr_and_influencers(deal, feedback=ceo_feedback)
+                    return {"title": pr["pr_title"], "body": pr["pr_body"], "hashtags": []}
+                if kind == "influencer_schedule":
+                    pr = _fallback_pr_and_influencers(deal, feedback=ceo_feedback)
+                    return {"title": pr["influencer_title"], "body": pr["influencer_body"], "hashtags": []}
+                if kind in ("geo_seo", "paid_email", "analytics_ops"):
+                    acq = _fallback_geo_and_acquisition(deal, feedback=ceo_feedback)
+                    mapping = {
+                        "geo_seo": ("geo_title", "geo_body"),
+                        "paid_email": ("paid_email_title", "paid_email_body"),
+                        "analytics_ops": ("analytics_title", "analytics_body"),
+                    }
+                    tk, bk = mapping[kind]
+                    return {"title": acq[tk], "body": acq[bk], "hashtags": []}
                 return {
-                    "title": picked["title"],
-                    "body": picked["body"],
-                    "hashtags": picked.get("hashtags", deliv["hashtags"]),
+                    "title": deliv["title"],
+                    "body": f"{deliv['body']}\n\n[CEO Revision v{next_version} Applied: {ceo_feedback}]",
+                    "hashtags": deliv["hashtags"],
                 }
 
             revised, meta_rev = await llm.generate_json(
-                system_prompt=f"You are {deliv['agent_role']}. Apply the CEO's exact directive concisely.",
+                system_prompt=f"You are {deliv['agent_role']}. Strictly apply the CEO's directive.",
                 user_prompt=rev_prompt,
                 fallback_fn=_fallback_rev,
             )
@@ -638,6 +943,6 @@ class AgencyOrchestrator:
             command="SUBMIT_REVISION",
             deal_id=deal["id"],
             deliverable_id=deliverable_id,
-            detail=f"Submitted v{next_version} revision back to Deal Meeting for CEO review.",
+            detail=f"Submitted v{next_version} revision back to CEO Deal Meeting.",
         )
         return updated  # type: ignore[return-value]

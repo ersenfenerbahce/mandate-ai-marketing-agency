@@ -1,39 +1,58 @@
-# MANDATE — CEO-Commanded $0 AI Marketing Agency
+# MANDATE — Independent Full-Service CEO-Commanded $0 AI Marketing Agency
 
-An AI-run marketing agency engineered for **$0.00 startup cost** and **absolute CEO command-and-control**: nothing starts, runs, publishes, or continues without your explicit executive order.
+An independent, standalone full-service AI digital marketing agency structured like a **35-person medium-sized agency** (6 departments, 19 roles: **1 Human CEO + 18 specialized AI agents**) running at **$0.00 agency overhead**.
 
-## Core Doctrine ("Starts, Stays, Ends With the CEO")
+## CEO Workflow (5 Inputs → Full Agency Execution → CEO Approval)
 
-1. **Starts with You (`DRAFT` → `IN_MEETING`):** Log a newly signed business deal. Agents remain completely idle until you click **Command Agents: Prepare Pitch & Render MP4s ($0)**.
-2. **Deal-Base Meeting Review:** Five specialized agents pitch deliverables into a single deal boardroom:
-   - **Chief Strategist (`VANGUARD`)** — Campaign angle, launch hooks, rollout cadence.
-   - **Social Media Director (`DISPATCH`)** — X/Twitter launch threads, single posts, LinkedIn executive memos, Instagram captions.
-   - **Short-Form Video Producer (`FRAMEWORKS`)** — TikTok & YouTube Shorts scripts, storyboards, and **real vertical 9:16 `.mp4` videos** rendered at `$0.00` via Pillow + FFmpeg + free neural voiceover (`edge-tts` with offline fallback).
-   - **Growth & Promo Scout (`CATALYST`)** — Zero-dollar organic growth & partner co-marketing plays.
-   - **Campaign Ops Controller (`SENTINEL`)** — Hard-enforces CEO approval gates, publishing queue, and the global Kill Switch.
-3. **CEO Approval & Revision Loop:** Approve individual assets, reject them, or send a targeted **CEO Revision Directive** back to an agent (auto-bumping `v1 → v2` and re-rendering the `.mp4` if it's a video).
-4. **Stays & Ends with You (`ACTIVE` / `PAUSED` / `TERMINATED` / `KILL SWITCH`):** Only CEO-approved deliverables unlock after you click **CEO Sign-Off & Activate Campaign**. Pause any deal, terminate it permanently, or hit **HALT ALL OPERATIONS** to freeze the entire agency instantly.
+As CEO, you only provide **5 client inputs**:
+1. **Company Name**
+2. **What the Company Does**
+3. **Product / Service They Offer & Sell**
+4. **Client Campaign Budget** (`$0` organic-only or paid campaign budget)
+5. **Campaign Timeframe / Duration** (e.g., `30 days`, `6 weeks`, `Q1 Launch`)
 
-## Zero-Cost ($0) Stack
+Your 6 AI departments handle everything else—**1 company at a time or up to 4 client companies in parallel across dedicated Client Pods (`Pod 1`–`Pod 4`)**—and present the entire campaign in the **Deal Meeting Room** for your executive approval:
+- Social marketing strategy, target audience positioning & CRO funnel
+- Brand name & creative campaign ideas + visual/motion direction + Creative Director QA
+- X/Twitter threads & posts, LinkedIn memos, Instagram captions & posting calendar
+- Rendered **9:16 TikTok & YouTube Shorts MP4 videos** (FFmpeg + `edge-tts` neural voiceover + burned-in captions at `$0.00`)
+- Public Relations (PR) press release & media pitch angles
+- **Influencer & Creator Meeting Schedule** (proposed calls, agendas, tiers, outreach DM templates)
+- **GEO (Generative Engine Optimization) & SEO** package (LLM-citable Q&A, `JSON-LD` schema, `llms.txt`, YouTube/search keywords)
+- Paid media budget allocation, 3-part email lifecycle sequence & Analytics KPI / UTM tracking blueprint
 
-| Layer | Built-In Default ($0) | Optional Free-Tier Upgrade ($0) |
-|---|---|---|
-| **AI Agent Brains** | Built-in `$0` Studio Engine (works immediately with zero keys) | Google Gemini AI Studio Free Tier, Groq Free Tier, OpenRouter `:free` models, or local Ollama |
-| **TikTok / YouTube Videos** | Pillow kinetic motion graphics + FFmpeg H.264 9:16 MP4 + `edge-tts` free neural voiceover (offline synth fallback) | Drop in free Pexels/Pixabay clips or custom branding |
-| **Publishing** | Ready-to-Publish Queue + 1-click X/LinkedIn Composer links + downloadable MP4 & JSON bundles | Plug in free OAuth tokens for X API v2, YouTube Data API v3, or TikTok Content Posting API in **Agency Config** |
-| **Database & UI** | Local SQLite (`data/agency.db`) + FastAPI + Vanilla HTML/CSS/JS | Deployable anywhere with Python 3.12 + FFmpeg |
+Nothing starts without your command. Nothing activates or dispatches without your CEO sign-off. Everything freezes instantly when you pull the **HALT ALL OPERATIONS** Kill Switch.
 
-## Quick Start
+## Agency Org Chart (6 Departments · 19 Roles)
 
+1. **Executive & Leadership:** CEO / Founder *(Human)*, Director of Operations (COO · `ATLAS`), Business Development / Sales Lead (`CLOSER`)
+2. **Client Services & Project Delivery:** Account Director (`SOVEREIGN`), Account Manager (`BRIDGE`), Project / Traffic Manager (`CADENCE`)
+3. **Strategy & Research:** Marketing / Brand Strategist (`VANGUARD`), Growth / Conversion (CRO) Specialist (`CATALYST`)
+4. **Creative, Content & Video Studio:** Creative Director (`AUTEUR`), Copywriter / Content Strategist (`QUILL`), Social Media Manager (`DISPATCH`), Video Producer / Short-Form Editor (`FRAMEWORKS`), Graphic / Motion Designer (`PRISM`)
+5. **Acquisition, Media & Partnerships:** Paid Media Manager (`VELOCITY`), **SEO & GEO Specialist (`ORACLE`)**, Email / Lifecycle Marketer (`PULSE`), Influencer & Partnerships Manager (`CONNECTOR`)
+6. **Analytics, Tech & Support:** Marketing Data Analyst (`METRIC`), Web Developer / Marketing Ops Engineer (`SENTINEL`)
+
+## Quick Start ($0 Local Setup)
+
+> Prerequisite: Python 3.12+ and FFmpeg (`brew install ffmpeg` on Mac, `sudo apt install ffmpeg` on Linux, or `winget install Gyan.FFmpeg` on Windows).
+
+**Mac / Linux:**
 ```bash
-chmod +x run.sh
+git clone https://github.com/ersenfenerbahce/mandate-ai-marketing-agency.git
+cd mandate-ai-marketing-agency
 ./run.sh
 ```
 
-Then open `http://localhost:8080` in your browser.
+**Windows:**
+```cmd
+git clone https://github.com/ersenfenerbahce/mandate-ai-marketing-agency.git
+cd mandate-ai-marketing-agency
+run.bat
+```
+
+Open `http://127.0.0.1:8787` in your browser (uses port `8787` by default so it won't conflict with apps on port `8080`).
 
 To run the automated test suite:
-
 ```bash
 .venv/bin/pytest -v
 ```

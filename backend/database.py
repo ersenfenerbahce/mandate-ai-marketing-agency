@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from backend.config import DB_PATH
+from backend.org_chart import MAX_PARALLEL_PODS
 
 
 def utc_now() -> str:
@@ -20,7 +21,7 @@ def new_id(prefix: str) -> str:
 
 
 class AgencyDB:
-    """SQLite persistence layer with strict CEO-gated agency state and audit ledger."""
+    """SQLite persistence layer for the independent multi-client CEO-gated AI marketing agency."""
 
     def __init__(self, db_path: Path | str = DB_PATH) -> None:
         self.db_path = Path(db_path)
@@ -29,14 +30,20 @@ class AgencyDB:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.db_path)
+        conn = sqlite3.connect(self.db_path, timeout=30.0)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("PRAGMA journal_mode = WAL;")
         try:
             yield conn
             conn.commit()
         finally:
             conn.close()
+
+    def _ensure_column(self, conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+        cols = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in cols:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
     def _init_schema(self) -> None:
         with self.connect() as conn:
@@ -63,9 +70,11 @@ class AgencyDB:
                     partner_name TEXT NOT NULL,
                     deal_summary TEXT NOT NULL,
                     value_proposition TEXT NOT NULL,
-                    target_audience TEXT NOT NULL,
-                    tone TEXT NOT NULL DEFAULT 'Bold, executive, high-signal',
-                    cta TEXT NOT NULL DEFAULT 'Learn more via link in bio',
+                    target_audience TEXT NOT NULL DEFAULT 'AI-researched by Brand Strategist',
+                    tone TEXT NOT NULL DEFAULT 'Executive, modern, high-converting',
+                    cta TEXT NOT NULL DEFAULT 'Explore the launch offer via link in bio',
+                    campaign_timeline TEXT NOT NULL DEFAULT '30 days',
+                    pod_slot INTEGER NOT NULL DEFAULT 0,
                     platforms_json TEXT NOT NULL,
                     budget_usd REAL NOT NULL DEFAULT 0.0,
                     status TEXT NOT NULL DEFAULT 'DRAFT',
@@ -82,6 +91,7 @@ class AgencyDB:
                 CREATE TABLE IF NOT EXISTS deliverables (
                     id TEXT PRIMARY KEY,
                     deal_id TEXT NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+                    department TEXT NOT NULL DEFAULT 'Creative, Content & Video Studio',
                     agent_role TEXT NOT NULL,
                     kind TEXT NOT NULL,
                     platform TEXT NOT NULL,
@@ -112,6 +122,16 @@ class AgencyDB:
                 );
                 """
             )
+            # Safe migrations if upgrading an existing local DB file
+            self._ensure_column(conn, "deals", "campaign_timeline", "TEXT NOT NULL DEFAULT '30 days'")
+            self._ensure_column(conn, "deals", "pod_slot", "INTEGER NOT NULL DEFAULT 0")
+            self._ensure_column(
+                conn,
+                "deliverables",
+                "department",
+                "TEXT NOT NULL DEFAULT 'Creative, Content & Video Studio'",
+            )
+
             now = utc_now()
             conn.execute(
                 """
@@ -136,7 +156,6 @@ class AgencyDB:
                 (status, reason, now),
             )
             if status == "FROZEN":
-                # Freeze all active deals immediately so nothing executes while halted.
                 conn.execute(
                     "UPDATE deals SET status = 'PAUSED', updated_at = ? WHERE status = 'ACTIVE'",
                     (now,),
@@ -226,40 +245,98 @@ class AgencyDB:
                 ).fetchall()
             return [dict(r) for r in rows]
 
-    # ---- Deals ----
+    # ---- Client Deals & Parallel Pod Capacity ----
 
     def _hydrate_deal(self, row: sqlite3.Row) -> dict[str, Any]:
         d = dict(row)
         d["platforms"] = json.loads(d.pop("platforms_json") or "[]")
         d["strategy"] = json.loads(d.pop("strategy_json") or "{}")
+        # Friendly aliases matching the CEO's 5-field client intake model
+        d["company_name"] = d["partner_name"]
+        d["company_overview"] = d["deal_summary"]
+        d["product_offering"] = d["value_proposition"]
+        d["client_budget_usd"] = float(d["budget_usd"])
         return d
+
+    def get_pod_capacity(self) -> dict[str, Any]:
+        deals = self.list_deals()
+        occupied_states = {"AGENT_WORKING", "IN_MEETING", "ACTIVE"}
+        pods = []
+        used_by_slot: dict[int, dict[str, Any]] = {}
+        for d in deals:
+            slot = int(d.get("pod_slot") or 0)
+            if slot in range(1, MAX_PARALLEL_PODS + 1) and d["status"] in occupied_states:
+                used_by_slot[slot] = d
+        for slot in range(1, MAX_PARALLEL_PODS + 1):
+            occupant = used_by_slot.get(slot)
+            pods.append(
+                {
+                    "pod_slot": slot,
+                    "label": f"Client Pod {slot}",
+                    "occupied": occupant is not None,
+                    "deal_id": occupant["id"] if occupant else "",
+                    "company_name": occupant["company_name"] if occupant else "",
+                    "status": occupant["status"] if occupant else "AVAILABLE",
+                }
+            )
+        return {
+            "max_pods": MAX_PARALLEL_PODS,
+            "active_pods": len(used_by_slot),
+            "available_pods": MAX_PARALLEL_PODS - len(used_by_slot),
+            "pods": pods,
+        }
+
+    def assign_pod_slot(self, deal_id: str) -> int:
+        deal = self.get_deal(deal_id)
+        if deal and int(deal.get("pod_slot") or 0) in range(1, MAX_PARALLEL_PODS + 1):
+            return int(deal["pod_slot"])
+        cap = self.get_pod_capacity()
+        for p in cap["pods"]:
+            if not p["occupied"]:
+                self.update_deal_fields(deal_id, pod_slot=p["pod_slot"])
+                return int(p["pod_slot"])
+        raise PermissionError(
+            f"COO Capacity Limit: All {MAX_PARALLEL_PODS} parallel client pods are currently occupied. "
+            "Pause or terminate an existing client campaign before launching another in parallel."
+        )
 
     def create_deal(self, payload: dict[str, Any]) -> dict[str, Any]:
         now = utc_now()
         deal_id = new_id("deal")
-        platforms = payload.get("platforms") or ["x", "tiktok", "youtube", "linkedin"]
+        company_name = (payload.get("company_name") or payload.get("partner_name") or "").strip()
+        company_overview = (payload.get("company_overview") or payload.get("deal_summary") or "").strip()
+        product_offering = (payload.get("product_offering") or payload.get("value_proposition") or "").strip()
+        timeline = (payload.get("campaign_timeline") or "30 days").strip()
+        client_budget = float(payload.get("client_budget_usd", payload.get("budget_usd", 0.0)))
+        title = (payload.get("title") or f"{company_name} — {product_offering[:64]}").strip()
+        platforms = payload.get("platforms") or ["x", "tiktok", "youtube", "linkedin", "instagram"]
+        audience = (payload.get("target_audience") or "Researched automatically by Brand Strategist").strip()
+        tone = (payload.get("tone") or "Tailored automatically by Creative Director").strip()
+        cta = (payload.get("cta") or f"Discover {product_offering[:48]} at {company_name}").strip()
+
         with self.connect() as conn:
             conn.execute(
                 """
                 INSERT INTO deals (
                     id, title, partner_name, deal_summary, value_proposition,
-                    target_audience, tone, cta, platforms_json, budget_usd,
-                    status, ceo_notes, meeting_summary, strategy_json,
-                    created_at, updated_at
+                    target_audience, tone, cta, campaign_timeline, pod_slot,
+                    platforms_json, budget_usd, status, ceo_notes,
+                    meeting_summary, strategy_json, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, '', '{}', ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'DRAFT', ?, '', '{}', ?, ?)
                 """,
                 (
                     deal_id,
-                    payload["title"].strip(),
-                    payload["partner_name"].strip(),
-                    payload["deal_summary"].strip(),
-                    payload["value_proposition"].strip(),
-                    payload["target_audience"].strip(),
-                    payload.get("tone", "Bold, executive, high-signal").strip(),
-                    payload.get("cta", "Check the announcement link in bio").strip(),
+                    title,
+                    company_name,
+                    company_overview,
+                    product_offering,
+                    audience,
+                    tone,
+                    cta,
+                    timeline,
                     json.dumps(platforms),
-                    float(payload.get("budget_usd", 0.0)),
+                    client_budget,
                     payload.get("ceo_notes", "").strip(),
                     now,
                     now,
@@ -267,9 +344,12 @@ class AgencyDB:
             )
         self.log_command(
             actor="CEO",
-            command="CREATE_DEAL",
+            command="CREATE_CLIENT_DEAL",
             deal_id=deal_id,
-            detail=f"Logged new signed deal '{payload['title']}' with {payload['partner_name']} (status: DRAFT — awaiting CEO launch order).",
+            detail=(
+                f"CEO onboarded client '{company_name}' ({product_offering[:60]}) | "
+                f"Client Budget: ${client_budget:,.0f} | Timeline: {timeline} (status: DRAFT — awaiting CEO launch order)."
+            ),
         )
         return self.get_deal(deal_id)  # type: ignore[return-value]
 
@@ -348,16 +428,17 @@ class AgencyDB:
             conn.execute(
                 """
                 INSERT INTO deliverables (
-                    id, deal_id, agent_role, kind, platform, title, body,
+                    id, deal_id, department, agent_role, kind, platform, title, body,
                     hashtags_json, metadata_json, media_path, version,
                     approval_status, ceo_feedback, publish_status,
                     publish_result_json, scheduled_for, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'PENDING_CEO', '', 'LOCKED', '{}', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'PENDING_CEO', '', 'LOCKED', '{}', ?, ?, ?)
                 """,
                 (
                     deliv_id,
                     deal_id,
+                    item.get("department", "Creative, Content & Video Studio"),
                     item["agent_role"],
                     item["kind"],
                     item["platform"],
