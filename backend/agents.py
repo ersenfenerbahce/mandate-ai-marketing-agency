@@ -661,29 +661,42 @@ class AgencyOrchestrator:
                     },
                 },
             )
-            render_info = await render_promo_video(
-                deliverable_id=created["id"],
-                version=1,
-                platform=vplat,
-                deal_title=deal["product_offering"],
-                partner_name=deal["company_name"],
-                scenes=plan.get("scenes", []),
-            )
-            self.db.update_deliverable(
-                created["id"],
-                media_path=render_info["media_path"],
-                metadata={**created["metadata"], **render_info},
-            )
-            self.db.log_command(
-                actor="Agent:FRAMEWORKS (Video Producer)",
-                command="RENDER_VIDEO_MP4",
-                deal_id=deal_id,
-                deliverable_id=created["id"],
-                detail=(
-                    f"Rendered 9:16 {vplat.upper()} MP4 ({render_info['duration_sec']}s, "
-                    f"{render_info['size_kb']} KB, audio: {render_info['audio_source']}) at $0.00."
-                ),
-            )
+            try:
+                render_info = await render_promo_video(
+                    deliverable_id=created["id"],
+                    version=1,
+                    platform=vplat,
+                    deal_title=deal["product_offering"],
+                    partner_name=deal["company_name"],
+                    scenes=plan.get("scenes", []),
+                )
+                self.db.update_deliverable(
+                    created["id"],
+                    media_path=render_info["media_path"],
+                    metadata={**created["metadata"], **render_info},
+                )
+                self.db.log_command(
+                    actor="Agent:FRAMEWORKS (Video Producer)",
+                    command="RENDER_VIDEO_MP4",
+                    deal_id=deal_id,
+                    deliverable_id=created["id"],
+                    detail=(
+                        f"Rendered 9:16 {vplat.upper()} MP4 ({render_info['duration_sec']}s, "
+                        f"{render_info['size_kb']} KB, audio: {render_info['audio_source']}) at $0.00."
+                    ),
+                )
+            except Exception as exc:
+                self.db.update_deliverable(
+                    created["id"],
+                    metadata={**created["metadata"], "render_error": str(exc)},
+                )
+                self.db.log_command(
+                    actor="Agent:FRAMEWORKS (Video Producer)",
+                    command="RENDER_VIDEO_SCRIPT_ONLY",
+                    deal_id=deal_id,
+                    deliverable_id=created["id"],
+                    detail=f"Saved {vplat.upper()} script & storyboard (MP4 render skipped: {exc}).",
+                )
 
         # ---- PASS 4: Public Relations & Influencer Meeting Schedule ----
         self._assert_agency_operational()

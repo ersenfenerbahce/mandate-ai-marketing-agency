@@ -358,6 +358,12 @@ function renderMeetingRoom() {
         Summon All 6 Departments &amp; Render MP4s ($0)
       </button>
     `;
+  } else if (deal.status === "AGENT_WORKING") {
+    ceoButtons = `
+      <button type="button" class="btn btn-primary" id="btn-prepare-pitch" onclick="prepareDealPitch('${deal.id}')">
+        Retry / Run All 6 Departments ($0)
+      </button>
+    `;
   } else if (deal.status === "IN_MEETING") {
     ceoButtons = `
       <button type="button" class="btn btn-secondary" onclick="approveAll('${deal.id}')">Approve All (${c.total})</button>

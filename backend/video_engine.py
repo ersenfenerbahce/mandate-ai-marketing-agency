@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import math
+import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -19,14 +21,23 @@ FPS = 24
 FONT_PATHS_BOLD = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+    "C:/Windows/Fonts/arialbd.ttf",
 ]
 FONT_PATHS_SERIF = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Georgia Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
+    "C:/Windows/Fonts/georgiab.ttf",
 ]
 FONT_PATHS_REGULAR = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/System/Library/Fonts/Helvetica.ttc",
+    "C:/Windows/Fonts/arial.ttf",
 ]
 
 PLATFORM_THEMES = {
@@ -53,10 +64,28 @@ PLATFORM_THEMES = {
 }
 
 
+def get_ffmpeg_exe() -> str:
+    """Resolve FFmpeg binary: prefer system ffmpeg, fall back to bundled imageio-ffmpeg (works on Mac/Win/Linux with zero setup)."""
+    system_ffmpeg = shutil.which("ffmpeg")
+    if system_ffmpeg:
+        return system_ffmpeg
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception as exc:
+        raise RuntimeError(
+            "FFmpeg binary not found. Install imageio-ffmpeg (pip install imageio-ffmpeg) or system ffmpeg."
+        ) from exc
+
+
 def _load_font(candidates: list[str], size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     for path in candidates:
         if Path(path).exists():
-            return ImageFont.truetype(path, size=size)
+            try:
+                return ImageFont.truetype(path, size=size)
+            except Exception:
+                continue
     return ImageFont.load_default()
 
 
@@ -101,40 +130,34 @@ def _render_scene_image(
     text_main = theme["text_main"]
     text_muted = theme["text_muted"]
 
-    # Subtle geometric editorial framing lines
     draw.rectangle([42, 54, WIDTH - 42, 60], fill=accent_soft)
     progress_w = int((WIDTH - 84) * ((scene_idx + 1) / max(1, total_scenes)))
     draw.rectangle([42, 54, 42 + progress_w, 60], fill=accent)
 
-    # Top badge & scene counter
     draw.rounded_rectangle([42, 92, 470, 142], radius=24, fill=accent_soft, outline=accent, width=2)
     draw.text((64, 105), theme["badge_text"], font=font_tag, fill=accent)
     draw.text((WIDTH - 135, 105), f"0{scene_idx + 1} / 0{total_scenes}", font=font_tag, fill=text_muted)
 
-    # Partner eyebrow
     partner_line = f"{partner_name.upper()}  ×  MANDATE AGENCY"
     draw.text((48, 198), partner_line[:44], font=font_kicker, fill=accent)
     draw.line([(48, 240), (220, 240)], fill=accent, width=4)
 
-    # Central editorial visual card
     card_top = 285
     card_bottom = 865
+    is_final = scene_idx == total_scenes - 1
     draw.rounded_rectangle(
         [42, card_top, WIDTH - 42, card_bottom],
         radius=28,
-        fill=(255, 255, 255) if scene_idx == total_scenes - 1 else (18, 24, 28),
+        fill=(255, 255, 255) if is_final else (18, 24, 28),
         outline=accent,
         width=3,
     )
-    is_final = scene_idx == total_scenes - 1
     card_title_color = (18, 20, 22) if is_final else text_main
     card_body_color = (58, 62, 68) if is_final else text_muted
 
-    # Scene label inside card
     label_text = str(scene.get("label", f"SCENE {scene_idx + 1}")).upper()
     draw.text((78, card_top + 42), label_text, font=font_tag, fill=accent if not is_final else (19, 111, 72))
 
-    # Main kinetic headline
     headline = str(scene.get("on_screen_text") or deal_title)
     wrapped_headline = textwrap.wrap(headline, width=16)[:5]
     y_cursor = card_top + 104
@@ -142,7 +165,6 @@ def _render_scene_image(
         draw.text((78, y_cursor), line, font=font_headline, fill=card_title_color)
         y_cursor += 76
 
-    # Supporting line inside card
     visual_cue = str(scene.get("visual_subtext") or "")
     if visual_cue:
         wrapped_sub = textwrap.wrap(visual_cue, width=28)[:4]
@@ -151,7 +173,6 @@ def _render_scene_image(
             draw.text((78, y_cursor), line, font=font_sub, fill=card_body_color)
             y_cursor += 46
 
-    # Burned-in Shorts/TikTok caption box near bottom
     narration = str(scene.get("narration") or headline)
     caption_lines = textwrap.wrap(narration, width=30)[:3]
     cap_top = 925
@@ -170,8 +191,7 @@ def _render_scene_image(
         draw.text(((WIDTH - tw) // 2, cy), line, font=font_caption, fill=(255, 255, 255))
         cy += 44
 
-    # Footer bar
-    footer_text = f"DEAL: {deal_title[:38]}  •  $0 PRODUCED"
+    footer_text = f"CAMPAIGN: {deal_title[:36]}  •  $0 PRODUCED"
     draw.text((48, HEIGHT - 82), footer_text, font=font_footer, fill=text_muted)
 
     return img
@@ -189,33 +209,30 @@ async def _synthesize_edge_tts(text: str, voice: str, out_mp3: Path) -> bool:
         return False
 
 
-def _probe_duration(media_file: Path) -> float:
+def _probe_duration(media_file: Path, ffmpeg_exe: str) -> float:
+    """Parse duration using ffmpeg stderr so ffprobe is not required on macOS/Windows."""
     try:
-        out = subprocess.check_output(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "default=noprint_wrappers=1:nokey=1",
-                str(media_file),
-            ],
-            stderr=subprocess.DEVNULL,
+        proc = subprocess.run(
+            [ffmpeg_exe, "-i", str(media_file)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-        ).strip()
-        return max(1.5, float(out))
+        )
+        match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", proc.stderr or "")
+        if match:
+            h, m, s = int(match.group(1)), int(match.group(2)), float(match.group(3))
+            return max(1.5, h * 3600 + m * 60 + s)
     except Exception:
-        return 3.5
+        pass
+    return 14.0
 
 
-def _create_fallback_audio(duration_sec: float, out_wav: Path) -> None:
+def _create_fallback_audio(duration_sec: float, out_wav: Path, ffmpeg_exe: str) -> None:
     """Create a subtle, pleasant executive synth bed using FFmpeg when offline."""
     fade_out_start = max(0.2, duration_sec - 0.6)
     subprocess.run(
         [
-            "ffmpeg",
+            ffmpeg_exe,
             "-y",
             "-f",
             "lavfi",
@@ -251,7 +268,8 @@ async def render_promo_video(
     partner_name: str,
     scenes: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Render a real vertical 9:16 MP4 promo video at $0 cost using Pillow + FFmpeg + edge-tts."""
+    """Render a real vertical 9:16 MP4 promo video at $0 cost using Pillow + bundled FFmpeg + edge-tts."""
+    ffmpeg_exe = get_ffmpeg_exe()
     MEDIA_DIR.mkdir(parents=True, exist_ok=True)
     output_mp4 = MEDIA_DIR / f"{deliverable_id}_v{version}.mp4"
     theme = PLATFORM_THEMES.get(platform, PLATFORM_THEMES["tiktok"])
@@ -260,8 +278,8 @@ async def render_promo_video(
         {
             "label": "ANNOUNCEMENT",
             "on_screen_text": deal_title,
-            "visual_subtext": f"Official partnership with {partner_name}",
-            "narration": f"Big news: we just signed a new deal with {partner_name}.",
+            "visual_subtext": f"Official campaign for {partner_name}",
+            "narration": f"Introducing {deal_title} by {partner_name}.",
             "duration_sec": 4.0,
         }
     ]
@@ -273,20 +291,18 @@ async def render_promo_video(
         used_tts = await _synthesize_edge_tts(full_narration, theme["voice"], audio_mp3)
 
         if used_tts:
-            total_audio_dur = _probe_duration(audio_mp3)
+            total_audio_dur = _probe_duration(audio_mp3, ffmpeg_exe)
             audio_source = f"edge-tts ({theme['voice']})"
             audio_input = audio_mp3
-            # Distribute scene durations proportionally to narration word length
             word_counts = [max(4, len(str(s.get("narration", "")).split())) for s in safe_scenes]
             total_words = sum(word_counts)
             scene_durations = [max(2.2, total_audio_dur * (wc / total_words)) for wc in word_counts]
-            # Pad slight extra beat at the end
             scene_durations[-1] += 0.5
         else:
             scene_durations = [max(2.6, float(s.get("duration_sec", 3.5))) for s in safe_scenes]
             total_dur = sum(scene_durations)
             audio_wav = tmp_dir / "ambient.wav"
-            _create_fallback_audio(total_dur, audio_wav)
+            _create_fallback_audio(total_dur, audio_wav, ffmpeg_exe)
             audio_source = "ambient-synth (offline $0 fallback)"
             audio_input = audio_wav
 
@@ -305,14 +321,13 @@ async def render_promo_video(
 
             clip_path = tmp_dir / f"clip_{idx}.mp4"
             frames = max(24, int(math.ceil(dur * FPS)))
-            # Smooth gentle zoom-in motion on every scene via FFmpeg zoompan
             vf = (
                 f"zoompan=z='min(zoom+0.0008,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
                 f"d={frames}:s={WIDTH}x{HEIGHT}:fps={FPS},format=yuv420p"
             )
             subprocess.run(
                 [
-                    "ffmpeg",
+                    ffmpeg_exe,
                     "-y",
                     "-loop",
                     "1",
@@ -346,7 +361,7 @@ async def render_promo_video(
         merged_video = tmp_dir / "merged.mp4"
         subprocess.run(
             [
-                "ffmpeg",
+                ffmpeg_exe,
                 "-y",
                 "-f",
                 "concat",
@@ -363,10 +378,9 @@ async def render_promo_video(
             stderr=subprocess.DEVNULL,
         )
 
-        # Mux audio + video into web-playable faststart MP4
         subprocess.run(
             [
-                "ffmpeg",
+                ffmpeg_exe,
                 "-y",
                 "-i",
                 str(merged_video),
@@ -388,7 +402,7 @@ async def render_promo_video(
             stderr=subprocess.DEVNULL,
         )
 
-    final_duration = round(_probe_duration(output_mp4), 1)
+    final_duration = round(_probe_duration(output_mp4, ffmpeg_exe), 1)
     size_kb = round(output_mp4.stat().st_size / 1024, 1)
     return {
         "media_path": str(output_mp4),
