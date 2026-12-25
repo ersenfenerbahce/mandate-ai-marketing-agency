@@ -10,6 +10,7 @@ from backend.database import AgencyDB
 from backend.llm import ZeroCostLLMClient
 from backend.org_chart import AGENCY_DEPARTMENTS, MAX_PARALLEL_PODS, flat_agent_roster
 from backend.video_engine import render_promo_video
+from backend.web_recon import format_recon_report, inspect_website
 
 AGENT_ROSTER = flat_agent_roster()
 
@@ -406,6 +407,68 @@ def _fallback_geo_and_acquisition(deal: dict[str, Any], feedback: str = "") -> d
     }
 
 
+def _fallback_promotion_launch(deal: dict[str, Any], feedback: str = "") -> dict[str, Any]:
+    company = deal["company_name"]
+    overview = deal["company_overview"]
+    product = deal["product_offering"]
+    timeline = deal["campaign_timeline"]
+    url = deal.get("website_url") or f"https://{re.sub(r'[^a-z0-9]', '', company.lower())}.com"
+    code_root = re.sub(r"[^A-Z0-9]", "", company.upper())[:8] or "LAUNCH"
+    rev = f"\n\n[CEO Directive Applied: {feedback}]" if feedback else ""
+
+    hype_body = (
+        f"LAUNCH & HYPE COUNTDOWN PLAYBOOK ({timeline}) — Agent IGNITE\n"
+        f"Target URL: {url}\n\n"
+        f"1. 7-DAY LAUNCH COUNTDOWN:\n"
+        f"• Day -7 to -4: Teaser clips showing the pain point solved by {product} + waitlist signup link.\n"
+        f"• Day -3 to -1: Behind-the-scenes founder post + early-access VIP invite to first 50 testers.\n"
+        f"• Launch Day (T-0): Synchronized Product Hunt + Hacker News (Show HN) + X Thread + TikTok/Shorts wave.\n\n"
+        f"2. PRODUCT HUNT / LAUNCH DIRECTORY COPY:\n"
+        f"• Tagline (<60 chars): {_clip(product, 58)}\n"
+        f"• First Maker Comment: \"Hey everyone — we built {company} because {overview} Today we're launching {product}. "
+        f"Would love your blunt feedback!\"\n\n"
+        f"3. VIRAL EARLY-ACCESS / GIVEAWAY MECHANIC ($0):\n"
+        f"• Offer first 100 launch-week signups Founding Member perks or free upgrade for sharing their honest take on X/TikTok."
+        f"{rev}"
+    )
+
+    community_body = (
+        f"COMMUNITY & GUERRILLA PROMOTION DROPS ($0) — Agent SPARK\n\n"
+        f"1. REDDIT VALUE-FIRST LAUNCH POST (No Spam / High Upvote Format):\n"
+        f"• Title: \"We got tired of [legacy frustration], so we built {company} ({_clip(product, 42)}) — feedback welcome\"\n"
+        f"• Body: Share 3 real lessons learned building {product}, explain clearly what {company} does ({_clip(overview, 140)}), "
+        f"and link {url} in the closing line.\n\n"
+        f"2. DISCORD / SLACK / INDIE COMMUNITIES:\n"
+        f"• Drop a 2-sentence 'Built This' update + 15-second 9:16 MP4 preview in #showcase / #launches channels.\n\n"
+        f"3. ZERO-COST PARTNER CROSS-PROMO PLAY:\n"
+        f"• Identify 5 complementary non-competing brands serving the same audience and swap a 1-paragraph launch spotlight "
+        f"in each other's newsletter or X pinned reply during {timeline}."
+        f"{rev}"
+    )
+
+    pr_aff_body = (
+        f"DIGITAL PR, PODCAST BOOKING & PROMO CODE KIT — Agents AMPLIFY & MAGNET\n\n"
+        f"1. LAUNCH-WEEK PODCAST & NEWSLETTER PITCH (Agent AMPLIFY):\n"
+        f"• Subject: \"Story pitch: How {company} is rethinking {_clip(product, 36)}\"\n"
+        f"• Pitch: \"Hi [Host/Editor] — we're launching {product} over the next {timeline}. Given your audience's focus on "
+        f"practical new products, happy to share an exclusive early demo or jump on a 15-min guest segment.\"\n\n"
+        f"2. PROMO CODES & AFFILIATE TIERS (Agent MAGNET):\n"
+        f"• Launch Code: {code_root}20 (20% off or bonus perk during {timeline})\n"
+        f"• Creator Partner Codes: {code_root}-CREATOR1 / {code_root}-CREATOR2 (tracked per influencer)\n"
+        f"• Affiliate Structure ($0 Upfront): 15%–20% recurring or per-sale commission paid ONLY on verified conversions."
+        f"{rev}"
+    )
+
+    return {
+        "hype_title": f"Launch Countdown, Product Hunt & Viral Giveaway Kit — {company}",
+        "hype_body": hype_body,
+        "community_title": f"Community & Guerrilla Promo Drops (Reddit / Discord / Cross-Promo) — {company}",
+        "community_body": community_body,
+        "pr_aff_title": f"Launch Podcast/Newsletter Pitches & Affiliate Promo Codes — {company}",
+        "pr_aff_body": pr_aff_body,
+    }
+
+
 def _format_video_body(plan: dict[str, Any]) -> str:
     lines = [f"CAPTION: {plan.get('caption', '')}", "", "STORYBOARD & SCRIPT:"]
     for idx, scene in enumerate(plan.get("scenes", []), start=1):
@@ -472,15 +535,18 @@ class AgencyOrchestrator:
         pod_slot = self.db.assign_pod_slot(deal_id)
         runtime_cfg = get_runtime_config(self.db.get_settings())
         llm = ZeroCostLLMClient(runtime_cfg)
+        campaign_mode = deal.get("campaign_mode") or "full_marketing"
+        is_promo_sprint = campaign_mode == "launch_promo"
 
         self.db.update_deal_fields(deal_id, status="AGENT_WORKING", pod_slot=pod_slot)
         self.db.clear_deal_deliverables(deal_id)
+        mode_tag = "Launch Promotion Sprint" if is_promo_sprint else "Full 7-Department Agency"
         self.db.log_command(
             actor="CEO",
             command="START_DEAL_PITCH",
             deal_id=deal_id,
             detail=(
-                f"CEO summoned all 6 departments (Pod {pod_slot}) for '{deal['company_name']}' — "
+                f"CEO summoned {mode_tag} (Pod {pod_slot}) for '{deal['company_name']}' — "
                 f"Product: {deal['product_offering'][:50]} | Budget: {_budget_label(deal['client_budget_usd'])} | "
                 f"Timeline: {deal['campaign_timeline']} (Engine: {runtime_cfg['llm_provider']})."
             ),
@@ -488,12 +554,66 @@ class AgencyOrchestrator:
 
         total_tokens = 0
         platforms = set(p.lower() for p in deal["platforms"])
+
+        # ---- PASS 0: Web Intelligence & Site Recon Agent (SCOUT) if URL is attached ----
+        site_recon = deal.get("site_recon") or {}
+        website_url = (deal.get("website_url") or "").strip()
+        if website_url and not site_recon.get("report_text"):
+            try:
+                site_recon = await inspect_website(website_url, llm=llm)
+                self.db.update_deal_fields(deal_id, site_recon=site_recon)
+            except Exception as exc:
+                site_recon = {
+                    "url": website_url,
+                    "report_text": f"LIVE WEBSITE RECON NOTE (Agent SCOUT)\nTarget URL: {website_url}\nCould not fetch live page during pitch ({exc}). Proceeded using CEO brief.",
+                    "gaps": [],
+                }
+
+        if site_recon.get("report_text"):
+            self.db.create_deliverable(
+                deal_id,
+                {
+                    "department": "Strategy & Research",
+                    "agent_role": "Web Intelligence & Site Recon Agent (SCOUT)",
+                    "kind": "site_recon",
+                    "platform": "web",
+                    "title": f"Live Website Audit, Domain Age & GEO Gap Report — {deal['company_name']}",
+                    "body": site_recon.get("report_text", format_recon_report(site_recon)),
+                    "hashtags": [],
+                    "scheduled_for": "Pre-Launch Recon Audit",
+                    "metadata": {
+                        "provider": site_recon.get("provider", "studio_zero"),
+                        "url": site_recon.get("url", website_url),
+                        "geo_seo_score": site_recon.get("geo_seo_score"),
+                        "domain_age": (site_recon.get("domain_age") or {}).get("age_label", ""),
+                        "cost_usd": 0.0,
+                    },
+                },
+            )
+            self.db.log_command(
+                actor="Agent:SCOUT (Web Intelligence)",
+                command="SUBMIT_SITE_RECON",
+                deal_id=deal_id,
+                detail=f"Submitted live website audit & domain age dossier for {site_recon.get('url', website_url)} ($0.00).",
+            )
+
+        recon_snippet = ""
+        if site_recon.get("url"):
+            recon_snippet = (
+                f"Live Website URL: {site_recon.get('url')}\n"
+                f"Website Purpose: {site_recon.get('site_purpose', '')}\n"
+                f"Domain Age: {(site_recon.get('domain_age') or {}).get('age_label', 'Unknown')}\n"
+                f"Detected Website/GEO Gaps: {'; '.join(site_recon.get('gaps', [])[:4])}\n"
+            )
+
         client_brief_context = (
             f"Client Company: {deal['company_name']}\n"
             f"What the Company Does: {deal['company_overview']}\n"
             f"Product/Service Offered & Sold: {deal['product_offering']}\n"
             f"Client Campaign Budget: {_budget_label(deal['client_budget_usd'])}\n"
             f"Campaign Timeframe: {deal['campaign_timeline']}\n"
+            f"Campaign Mode: {mode_tag}\n"
+            f"{recon_snippet}"
             f"CEO Guardrails/Notes: {deal['ceo_notes'] or 'None'}\n"
         )
 
@@ -508,30 +628,30 @@ class AgencyOrchestrator:
             "ops_plan (multiline string), growth_cro_plan (multiline string)."
         )
         strategy, meta_strat = await llm.generate_json(
-            system_prompt="You are the Executive, Strategy & Creative leadership team of a medium-sized independent AI marketing agency.",
+            system_prompt="You are the Executive, Strategy & Creative leadership team of an independent full-service AI marketing agency.",
             user_prompt=strat_prompt,
             fallback_fn=lambda: _fallback_strategy_and_creative(deal, pod_slot),
         )
         total_tokens += meta_strat["tokens"]
         strategy["pod_slot"] = pod_slot
+        strategy["campaign_mode"] = campaign_mode
 
-        # Deliverable: COO & Project/Traffic Ops Plan
-        self.db.create_deliverable(
-            deal_id,
-            {
-                "department": "Executive & Leadership",
-                "agent_role": "COO (ATLAS) & Project/Traffic Manager (CADENCE)",
-                "kind": "ops_timeline",
-                "platform": "agency",
-                "title": f"Pod {pod_slot} Campaign Timeline, Capacity & Retainer Plan — {deal['company_name']}",
-                "body": strategy.get("ops_plan", _fallback_strategy_and_creative(deal, pod_slot)["ops_plan"]),
-                "hashtags": [],
-                "scheduled_for": f"Full {deal['campaign_timeline']} Window",
-                "metadata": {"provider": meta_strat["provider"], "pod_slot": pod_slot, "cost_usd": 0.0},
-            },
-        )
+        if not is_promo_sprint:
+            self.db.create_deliverable(
+                deal_id,
+                {
+                    "department": "Executive & Leadership",
+                    "agent_role": "COO (ATLAS) & Project/Traffic Manager (CADENCE)",
+                    "kind": "ops_timeline",
+                    "platform": "agency",
+                    "title": f"Pod {pod_slot} Campaign Timeline, Capacity & Retainer Plan — {deal['company_name']}",
+                    "body": strategy.get("ops_plan", _fallback_strategy_and_creative(deal, pod_slot)["ops_plan"]),
+                    "hashtags": [],
+                    "scheduled_for": f"Full {deal['campaign_timeline']} Window",
+                    "metadata": {"provider": meta_strat["provider"], "pod_slot": pod_slot, "cost_usd": 0.0},
+                },
+            )
 
-        # Deliverable: Brand Naming, Creative Ideas & Visual Direction (Creative Director + Graphic Designer)
         ideas_text = "\n".join(f"• {idea}" for idea in strategy.get("brand_creative_ideas", []))
         creative_body = (
             f"CAMPAIGN CODENAME: {strategy.get('campaign_codename', 'LAUNCH')}\n"
@@ -555,29 +675,29 @@ class AgencyOrchestrator:
             },
         )
 
-        # Deliverable: Growth & Conversion (CRO) Strategy
-        self.db.create_deliverable(
-            deal_id,
-            {
-                "department": "Strategy & Research",
-                "agent_role": "Brand Strategist (VANGUARD) & Growth/CRO Specialist (CATALYST)",
-                "kind": "strategy_cro",
-                "platform": "growth",
-                "title": f"Social Marketing Strategy & Conversion (CRO) Funnel — {deal['company_name']}",
-                "body": (
-                    f"POSITIONING ANGLE:\n{strategy.get('core_angle', '')}\n\n"
-                    f"{strategy.get('growth_cro_plan', _fallback_strategy_and_creative(deal, pod_slot)['growth_cro_plan'])}"
-                ),
-                "hashtags": [],
-                "scheduled_for": f"Full {deal['campaign_timeline']} Window",
-                "metadata": {"provider": meta_strat["provider"], "cost_usd": 0.0},
-            },
-        )
+        if not is_promo_sprint:
+            self.db.create_deliverable(
+                deal_id,
+                {
+                    "department": "Strategy & Research",
+                    "agent_role": "Brand Strategist (VANGUARD) & Growth/CRO Specialist (CATALYST)",
+                    "kind": "strategy_cro",
+                    "platform": "growth",
+                    "title": f"Social Marketing Strategy & Conversion (CRO) Funnel — {deal['company_name']}",
+                    "body": (
+                        f"POSITIONING ANGLE:\n{strategy.get('core_angle', '')}\n\n"
+                        f"{strategy.get('growth_cro_plan', _fallback_strategy_and_creative(deal, pod_slot)['growth_cro_plan'])}"
+                    ),
+                    "hashtags": [],
+                    "scheduled_for": f"Full {deal['campaign_timeline']} Window",
+                    "metadata": {"provider": meta_strat["provider"], "cost_usd": 0.0},
+                },
+            )
         self.db.log_command(
             actor="Dept:Executive/Strategy/Creative",
             command="SUBMIT_STRATEGY_AND_CREATIVE",
             deal_id=deal_id,
-            detail=f"Pod {pod_slot} submitted ops timeline, social strategy, brand naming ideas & CRO funnel ($0.00).",
+            detail=f"Pod {pod_slot} submitted strategy, brand naming ideas & creative direction ($0.00).",
         )
 
         # ---- PASS 2: Social Media Studio (Copywriter QUILL + Social Media Manager DISPATCH) ----
@@ -624,7 +744,7 @@ class AgencyOrchestrator:
             actor="Dept:Creative Studio (QUILL & DISPATCH)",
             command="SUBMIT_SOCIAL_PACK",
             deal_id=deal_id,
-            detail=f"Submitted X, LinkedIn & Instagram campaign posts and posting calendar ($0.00).",
+            detail="Submitted X, LinkedIn & Instagram campaign posts and posting calendar ($0.00).",
         )
 
         # ---- PASS 3: Short-Form Video Studio (Video Producer FRAMEWORKS — TikTok & YouTube Shorts MP4s) ----
@@ -748,7 +868,73 @@ class AgencyOrchestrator:
             detail="Submitted PR press release, media pitches, and Influencer Meeting Schedule ($0.00).",
         )
 
-        # ---- PASS 5: GEO / SEO, Paid Media, Email Lifecycle & Analytics / Web Ops ----
+        # ---- PASS 5: Department 7 — Promotion & Launch Squad (IGNITE, SPARK, AMPLIFY, MAGNET) ----
+        self._assert_agency_operational()
+        promo_prompt = (
+            f"{client_brief_context}\n"
+            "Act as Department 7 Promotion & Launch Squad: Launch & Hype Director (IGNITE), "
+            "Community & Guerrilla Promo Scout (SPARK), Digital PR & Podcast Booker (AMPLIFY), and Affiliate/Promo Code Manager (MAGNET). "
+            "Return JSON with keys: hype_title, hype_body (launch countdown, Product Hunt/HN copy & giveaway), "
+            "community_title, community_body (Reddit, Discord/Slack, cross-promo drops), "
+            "pr_aff_title, pr_aff_body (podcast/newsletter outreach + promo codes & affiliate structure)."
+        )
+        promo_pack, meta_promo = await llm.generate_json(
+            system_prompt="You are Department 7: Promotion & Launch Squad specializing in rapid zero-cost launch traction and hype.",
+            user_prompt=promo_prompt,
+            fallback_fn=lambda: _fallback_promotion_launch(deal),
+        )
+        total_tokens += meta_promo["tokens"]
+
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Promotion & Launch Squad",
+                "agent_role": "Launch & Hype Director (IGNITE)",
+                "kind": "launch_hype",
+                "platform": "launch",
+                "title": promo_pack.get("hype_title", f"Launch Countdown & Product Hunt Kit — {deal['company_name']}"),
+                "body": promo_pack.get("hype_body", ""),
+                "hashtags": [],
+                "scheduled_for": "T-7 Days through Launch Day",
+                "metadata": {"provider": meta_promo["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Promotion & Launch Squad",
+                "agent_role": "Community & Guerrilla Promo Scout (SPARK)",
+                "kind": "community_promo",
+                "platform": "community",
+                "title": promo_pack.get("community_title", f"Reddit, Discord & Cross-Promo Drops — {deal['company_name']}"),
+                "body": promo_pack.get("community_body", ""),
+                "hashtags": [],
+                "scheduled_for": "Launch Week 1–2",
+                "metadata": {"provider": meta_promo["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.create_deliverable(
+            deal_id,
+            {
+                "department": "Promotion & Launch Squad",
+                "agent_role": "Digital PR/Podcast Booker (AMPLIFY) & Affiliate Manager (MAGNET)",
+                "kind": "pr_podcast_affiliate",
+                "platform": "promo_codes",
+                "title": promo_pack.get("pr_aff_title", f"Podcast Pitches & Launch Promo Codes — {deal['company_name']}"),
+                "body": promo_pack.get("pr_aff_body", ""),
+                "hashtags": [],
+                "scheduled_for": "Launch Week 1",
+                "metadata": {"provider": meta_promo["provider"], "cost_usd": 0.0},
+            },
+        )
+        self.db.log_command(
+            actor="Dept:Promotion & Launch Squad (IGNITE/SPARK/AMPLIFY/MAGNET)",
+            command="SUBMIT_PROMOTION_LAUNCH_KIT",
+            deal_id=deal_id,
+            detail="Submitted launch countdown, Product Hunt/community drops, podcast pitches & promo codes ($0.00).",
+        )
+
+        # ---- PASS 6: GEO / SEO, Paid Media, Email Lifecycle & Analytics / Web Ops ----
         self._assert_agency_operational()
         acq_prompt = (
             f"{client_brief_context}\n"
@@ -779,43 +965,44 @@ class AgencyOrchestrator:
                 "metadata": {"provider": meta_acq["provider"], "cost_usd": 0.0},
             },
         )
-        self.db.create_deliverable(
-            deal_id,
-            {
-                "department": "Acquisition, Media & Partnerships",
-                "agent_role": "Paid Media Manager (VELOCITY) & Email Marketer (PULSE)",
-                "kind": "paid_email",
-                "platform": "ads_email",
-                "title": acq_pack.get("paid_email_title", f"Paid Media & Email Lifecycle Plan — {deal['company_name']}"),
-                "body": acq_pack.get("paid_email_body", ""),
-                "hashtags": [],
-                "scheduled_for": f"Across {deal['campaign_timeline']}",
-                "metadata": {
-                    "provider": meta_acq["provider"],
-                    "client_budget_usd": deal["client_budget_usd"],
-                    "cost_usd": 0.0,
+        if not is_promo_sprint:
+            self.db.create_deliverable(
+                deal_id,
+                {
+                    "department": "Acquisition, Media & Partnerships",
+                    "agent_role": "Paid Media Manager (VELOCITY) & Email Marketer (PULSE)",
+                    "kind": "paid_email",
+                    "platform": "ads_email",
+                    "title": acq_pack.get("paid_email_title", f"Paid Media & Email Lifecycle Plan — {deal['company_name']}"),
+                    "body": acq_pack.get("paid_email_body", ""),
+                    "hashtags": [],
+                    "scheduled_for": f"Across {deal['campaign_timeline']}",
+                    "metadata": {
+                        "provider": meta_acq["provider"],
+                        "client_budget_usd": deal["client_budget_usd"],
+                        "cost_usd": 0.0,
+                    },
                 },
-            },
-        )
-        self.db.create_deliverable(
-            deal_id,
-            {
-                "department": "Analytics, Tech & Support",
-                "agent_role": "Marketing Data Analyst (METRIC) & Web/Ops Engineer (SENTINEL)",
-                "kind": "analytics_ops",
-                "platform": "analytics",
-                "title": acq_pack.get("analytics_title", f"KPI Scorecard & Web Ops Tracking Plan — {deal['company_name']}"),
-                "body": acq_pack.get("analytics_body", ""),
-                "hashtags": [],
-                "scheduled_for": "Pre-Launch Tracking Verification",
-                "metadata": {"provider": meta_acq["provider"], "cost_usd": 0.0},
-            },
-        )
+            )
+            self.db.create_deliverable(
+                deal_id,
+                {
+                    "department": "Analytics, Tech & Support",
+                    "agent_role": "Marketing Data Analyst (METRIC) & Web/Ops Engineer (SENTINEL)",
+                    "kind": "analytics_ops",
+                    "platform": "analytics",
+                    "title": acq_pack.get("analytics_title", f"KPI Scorecard & Web Ops Tracking Plan — {deal['company_name']}"),
+                    "body": acq_pack.get("analytics_body", ""),
+                    "hashtags": [],
+                    "scheduled_for": "Pre-Launch Tracking Verification",
+                    "metadata": {"provider": meta_acq["provider"], "cost_usd": 0.0},
+                },
+            )
         self.db.log_command(
             actor="Dept:Acquisition & Analytics (ORACLE/VELOCITY/PULSE/METRIC/SENTINEL)",
             command="SUBMIT_GEO_MEDIA_ANALYTICS",
             deal_id=deal_id,
-            detail="Submitted GEO/SEO package, Paid Media & Email plan, and KPI/Web Ops tracking blueprint ($0.00).",
+            detail="Submitted GEO/SEO package" + ("" if is_promo_sprint else ", Paid Media & Email plan, and KPI/Web Ops blueprint") + " ($0.00).",
         )
 
         self.db.record_usage(tokens=total_tokens, cost_usd=0.0)
@@ -824,13 +1011,13 @@ class AgencyOrchestrator:
             status="IN_MEETING",
             target_audience=strategy.get("inferred_audience", deal["target_audience"]),
             strategy=strategy,
-            meeting_summary=strategy.get("meeting_summary", "All 6 departments staged assets for CEO approval."),
+            meeting_summary=strategy.get("meeting_summary", f"{mode_tag} staged assets for CEO approval."),
         )
         self.db.log_command(
             actor="Agent:BRIDGE (Account Manager) & SENTINEL (Ops)",
             command="DEAL_MEETING_READY",
             deal_id=deal_id,
-            detail=f"Pod {pod_slot} Deal Meeting opened for '{deal['company_name']}'. All deliverables LOCKED awaiting CEO Approval.",
+            detail=f"Pod {pod_slot} Deal Meeting opened for '{deal['company_name']}' ({mode_tag}). All deliverables LOCKED awaiting CEO Approval.",
         )
         return updated_deal  # type: ignore[return-value]
 
@@ -918,6 +1105,15 @@ class AgencyOrchestrator:
                 if kind == "influencer_schedule":
                     pr = _fallback_pr_and_influencers(deal, feedback=ceo_feedback)
                     return {"title": pr["influencer_title"], "body": pr["influencer_body"], "hashtags": []}
+                if kind in ("launch_hype", "community_promo", "pr_podcast_affiliate"):
+                    promo = _fallback_promotion_launch(deal, feedback=ceo_feedback)
+                    pmap = {
+                        "launch_hype": ("hype_title", "hype_body"),
+                        "community_promo": ("community_title", "community_body"),
+                        "pr_podcast_affiliate": ("pr_aff_title", "pr_aff_body"),
+                    }
+                    tk, bk = pmap[kind]
+                    return {"title": promo[tk], "body": promo[bk], "hashtags": []}
                 if kind in ("geo_seo", "paid_email", "analytics_ops"):
                     acq = _fallback_geo_and_acquisition(deal, feedback=ceo_feedback)
                     mapping = {

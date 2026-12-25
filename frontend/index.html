@@ -18,7 +18,7 @@
       <div class="brand-mark" aria-hidden="true">M</div>
       <div>
         <div class="brand-title">MANDATE</div>
-        <div class="brand-subtitle">Independent AI Marketing Agency &middot; 6 Depts &middot; 18 AI Agents</div>
+        <div class="brand-subtitle">Independent AI Marketing Agency &middot; 7 Depts &middot; 23 AI Agents</div>
       </div>
     </div>
 
@@ -45,7 +45,7 @@
         </div>
       </div>
 
-      <button type="button" class="btn btn-kill" id="btn-kill-switch" title="Immediately halt all 6 departments and pause active client campaigns">
+      <button type="button" class="btn btn-kill" id="btn-kill-switch" title="Immediately halt all 7 departments and pause active client campaigns">
         HALT ALL OPERATIONS
       </button>
     </div>
@@ -56,7 +56,7 @@
     <div class="frozen-banner-inner">
       <div>
         <strong>CEO KILL SWITCH ENGAGED.</strong>
-        <span id="frozen-reason-text">All 18 AI agents and active client campaigns are halted until you resume command.</span>
+        <span id="frozen-reason-text">All 23 AI agents and active client campaigns are halted until you resume command.</span>
       </div>
       <button type="button" class="btn btn-resume" id="btn-resume-banner">Resume Operations</button>
     </div>
@@ -81,7 +81,7 @@
         </button>
         <button type="button" class="nav-item" data-view="orgchart" id="nav-orgchart">
           <span>Agency Org Chart</span>
-          <span class="nav-count">19</span>
+          <span class="nav-count">24</span>
         </button>
         <button type="button" class="nav-item" data-view="queue" id="nav-queue">
           <span>Active Queue</span>
@@ -98,7 +98,7 @@
       <div class="sidebar-footer">
         <div class="doctrine-box">
           <div class="doctrine-title">CEO WORKFLOW</div>
-          <p>Enter 5 client inputs (company, what they do, product, budget, timeframe). Your 6 AI departments prepare everything for approval—1 company at a time or up to 4 in parallel.</p>
+          <p>Paste a client URL for AI Site Recon (or enter 5 inputs), choose Launch Promo Sprint or Full Marketing, and review all 7 departments in your Deal Meeting.</p>
         </div>
       </div>
     </aside>
@@ -110,7 +110,7 @@
         <div class="section-header">
           <div>
             <h1>Client Portfolio &amp; Parallel Pods</h1>
-            <p class="section-lead">Onboard independent client companies with 5 CEO inputs. Run 1 client at a time or launch up to 4 client campaigns in parallel across dedicated agency pods.</p>
+            <p class="section-lead">Scan any client website with Agent SCOUT or enter 5 CEO inputs. Run 1 company at a time or launch up to 4 client campaigns in parallel across dedicated agency pods.</p>
           </div>
           <div class="header-actions">
             <button type="button" class="btn btn-secondary" id="btn-seed-demo">Load 1 Sample Client</button>
@@ -126,7 +126,7 @@
         <div class="parallel-bar hidden" id="parallel-action-bar">
           <div>
             <strong id="parallel-selected-label">0 draft clients selected</strong>
-            <span class="hint-text" style="margin-left:8px;">All 6 departments will prepare full campaign packages &amp; 9:16 MP4 videos concurrently.</span>
+            <span class="hint-text" style="margin-left:8px;">All 7 departments will prepare full campaign packages &amp; 9:16 MP4 videos concurrently.</span>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary btn-sm" id="btn-select-all-drafts">Select Drafts (Up to 4)</button>
@@ -161,12 +161,12 @@
         <div id="meeting-container"></div>
       </section>
 
-      <!-- VIEW 3: FULL 6-DEPARTMENT ORG CHART -->
+      <!-- VIEW 3: FULL 7-DEPARTMENT ORG CHART -->
       <section class="view-section" id="view-orgchart">
         <div class="section-header">
           <div>
             <h1>Agency Org Chart &mdash; Full Medium-Agency Structure</h1>
-            <p class="section-lead">6 departments, 19 roles: 1 Human CEO with total executive command + 18 specialized AI agents operating at $0.00 payroll.</p>
+            <p class="section-lead">7 departments, 24 roles: 1 Human CEO with total executive command + 23 specialized AI agents (including Web Recon SCOUT, SEO &amp; GEO ORACLE, and the Promotion &amp; Launch Squad) at $0.00 payroll.</p>
           </div>
         </div>
         <div id="orgchart-grid" class="org-departments-stack"></div>
@@ -283,22 +283,38 @@
     </main>
   </div>
 
-  <!-- MODAL: 5-FIELD CEO CLIENT COMPANY INTAKE -->
+  <!-- MODAL: CEO CLIENT COMPANY INTAKE + AI SITE RECON -->
   <div class="modal-backdrop hidden" id="deal-modal" role="dialog" aria-modal="true" aria-labelledby="deal-modal-title">
     <div class="modal-dialog">
       <div class="modal-header">
         <div>
-          <span class="eyebrow">CEO 5-FIELD CLIENT BRIEF</span>
+          <span class="eyebrow">CEO BRIEF &middot; AI SITE RECON + 5 INPUTS</span>
           <h2 id="deal-modal-title">Onboard Client Company</h2>
         </div>
         <button type="button" class="icon-close" id="btn-close-modal" aria-label="Close modal">&times;</button>
       </div>
 
-      <p style="margin:0 0 14px; font-size:0.84rem; color:var(--text-secondary);">
-        Provide these 5 details as CEO. Your 6 AI departments (18 agents) will build the entire social strategy, brand naming ideas, PR release, influencer meeting schedule, GEO/SEO package, paid/email plan, and 9:16 videos for your approval.
-      </p>
+      <!-- Optional URL Recon Scanner (Agent SCOUT) -->
+      <div class="recon-scanner-box">
+        <label for="deal-website-url" style="font-size:0.78rem; font-weight:700; color:var(--text-primary); display:block; margin-bottom:5px;">
+          Optional: Paste Website URL &mdash; Agent SCOUT will visit the page, check domain age &amp; auto-fill what the site is for
+        </label>
+        <div class="recon-input-row">
+          <input id="deal-website-url" name="website_url" type="text" placeholder="e.g., https://fairfork.com or https://example.com" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-scan-website">Scan Website (SCOUT)</button>
+        </div>
+        <div class="recon-result-banner hidden" id="recon-result-banner"></div>
+      </div>
 
       <form id="new-deal-form" class="form-stack">
+        <div class="field-group">
+          <label for="deal-mode">Agency Playbook Mode *</label>
+          <select id="deal-mode" name="campaign_mode">
+            <option value="full_marketing">Full Marketing Agency (All 7 Departments — Strategy, Social, Videos, PR, Influencers, GEO/SEO, Paid, Email &amp; Promotion Squad)</option>
+            <option value="launch_promo">Launch Promotion Sprint (Fast Hype &amp; Distribution — Launch Countdown, Product Hunt/Community Drops, Videos, Social, Influencers &amp; Promo Codes)</option>
+          </select>
+        </div>
+
         <div class="field-group">
           <label for="deal-company">1. Company Name *</label>
           <input id="deal-company" name="company_name" type="text" required placeholder="e.g., Solstice Roasters" />
@@ -306,7 +322,7 @@
 
         <div class="field-group">
           <label for="deal-overview">2. What Does the Company Do? *</label>
-          <textarea id="deal-overview" name="company_overview" rows="2" required placeholder="e.g., Direct-to-consumer specialty coffee roaster brewing small-batch cold brew concentrates..."></textarea>
+          <textarea id="deal-overview" name="company_overview" rows="2" required placeholder="Auto-filled by SCOUT or describe what the company/website does..."></textarea>
         </div>
 
         <div class="field-group">
@@ -321,7 +337,7 @@
           </div>
           <div class="field-group">
             <label for="deal-timeline">5. Campaign Timeframe / Duration *</label>
-            <input id="deal-timeline" name="campaign_timeline" type="text" value="30 days" required placeholder="e.g., 30 days, 6 weeks, Q1 Launch" />
+            <input id="deal-timeline" name="campaign_timeline" type="text" value="30 days" required placeholder="e.g., 30 days, 14-day sprint, Q1 Launch" />
           </div>
         </div>
 
@@ -331,7 +347,7 @@
         </div>
 
         <div class="modal-footer">
-          <span class="hint-text">Created in DRAFT. Agents stay idle until you order single or parallel launch.</span>
+          <span class="hint-text">Created in DRAFT. Agents stay idle until you order launch.</span>
           <div class="modal-footer-btns">
             <button type="button" class="btn btn-secondary" id="btn-cancel-modal">Cancel</button>
             <button type="submit" class="btn btn-primary" id="btn-submit-deal">Onboard Client</button>

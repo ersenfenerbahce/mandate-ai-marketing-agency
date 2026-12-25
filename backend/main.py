@@ -11,17 +11,26 @@ from pydantic import BaseModel, Field
 from backend.agents import AGENT_ROSTER, AgencyOrchestrator
 from backend.config import FRONTEND_DIR, MEDIA_DIR, get_runtime_config
 from backend.database import AgencyDB, utc_now
+from backend.llm import ZeroCostLLMClient
 from backend.org_chart import AGENCY_DEPARTMENTS, MAX_PARALLEL_PODS
 from backend.publishers import CampaignPublisher, build_share_intent
+from backend.web_recon import inspect_website
+
+
+class SiteReconRequest(BaseModel):
+    url: str = Field(..., min_length=3, max_length=500)
 
 
 class ClientDealCreateRequest(BaseModel):
-    # CEO's 5 core intake inputs — agents handle everything else
+    # CEO's core intake inputs — agents handle everything else (or auto-filled via URL scan)
     company_name: str = Field(..., min_length=1, max_length=140)
     company_overview: str = Field(..., min_length=5, max_length=1500)
     product_offering: str = Field(..., min_length=3, max_length=600)
     client_budget_usd: float = Field(default=0.0, ge=0.0)
     campaign_timeline: str = Field(default="30 days", min_length=2, max_length=120)
+    campaign_mode: str = Field(default="full_marketing", pattern="^(full_marketing|launch_promo)$")
+    website_url: str = Field(default="", max_length=500)
+    site_recon: dict[str, Any] = Field(default_factory=dict)
     # Optional overrides
     title: str = Field(default="", max_length=180)
     platforms: list[str] = Field(default_factory=lambda: ["x", "tiktok", "youtube", "linkedin", "instagram"])
@@ -194,6 +203,33 @@ def create_app(db_path=None) -> FastAPI:
             "providers": runtime["providers"],
             "connectors": runtime["connectors"],
         }
+
+    # ---- Web Intelligence & Site Recon Agent (SCOUT) ----
+
+    @app.post("/api/recon/scan")
+    async def scan_website(req: SiteReconRequest) -> dict[str, Any]:
+        agency = db.get_agency_state()
+        if agency["status"] != "OPERATIONAL":
+            raise HTTPException(status_code=403, detail="Agency is FROZEN. Resume operations before scanning websites.")
+        runtime = get_runtime_config(db.get_settings())
+        llm = ZeroCostLLMClient(runtime)
+        try:
+            recon = await inspect_website(req.url, llm=llm)
+            db.log_command(
+                actor="Agent:SCOUT (Web Intelligence)",
+                command="CEO_SITE_RECON_SCAN",
+                detail=(
+                    f"Scanned {recon['url']} — Purpose: {recon['site_purpose']} | "
+                    f"Domain Age: {recon['domain_age']['age_label']} | GEO/SEO Score: {recon['geo_seo_score']}/100."
+                ),
+            )
+            return {"recon": recon}
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
 
     # ---- Client Companies, Single & Parallel Deal Meetings ----
 

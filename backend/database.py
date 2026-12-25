@@ -74,6 +74,9 @@ class AgencyDB:
                     tone TEXT NOT NULL DEFAULT 'Executive, modern, high-converting',
                     cta TEXT NOT NULL DEFAULT 'Explore the launch offer via link in bio',
                     campaign_timeline TEXT NOT NULL DEFAULT '30 days',
+                    campaign_mode TEXT NOT NULL DEFAULT 'full_marketing',
+                    website_url TEXT NOT NULL DEFAULT '',
+                    site_recon_json TEXT NOT NULL DEFAULT '{}',
                     pod_slot INTEGER NOT NULL DEFAULT 0,
                     platforms_json TEXT NOT NULL,
                     budget_usd REAL NOT NULL DEFAULT 0.0,
@@ -124,6 +127,9 @@ class AgencyDB:
             )
             # Safe migrations if upgrading an existing local DB file
             self._ensure_column(conn, "deals", "campaign_timeline", "TEXT NOT NULL DEFAULT '30 days'")
+            self._ensure_column(conn, "deals", "campaign_mode", "TEXT NOT NULL DEFAULT 'full_marketing'")
+            self._ensure_column(conn, "deals", "website_url", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(conn, "deals", "site_recon_json", "TEXT NOT NULL DEFAULT '{}'")
             self._ensure_column(conn, "deals", "pod_slot", "INTEGER NOT NULL DEFAULT 0")
             self._ensure_column(
                 conn,
@@ -251,7 +257,8 @@ class AgencyDB:
         d = dict(row)
         d["platforms"] = json.loads(d.pop("platforms_json") or "[]")
         d["strategy"] = json.loads(d.pop("strategy_json") or "{}")
-        # Friendly aliases matching the CEO's 5-field client intake model
+        d["site_recon"] = json.loads(d.pop("site_recon_json") or "{}")
+        # Friendly aliases matching the CEO's client intake model
         d["company_name"] = d["partner_name"]
         d["company_overview"] = d["deal_summary"]
         d["product_offering"] = d["value_proposition"]
@@ -307,6 +314,11 @@ class AgencyDB:
         company_overview = (payload.get("company_overview") or payload.get("deal_summary") or "").strip()
         product_offering = (payload.get("product_offering") or payload.get("value_proposition") or "").strip()
         timeline = (payload.get("campaign_timeline") or "30 days").strip()
+        campaign_mode = (payload.get("campaign_mode") or "full_marketing").strip()
+        if campaign_mode not in ("full_marketing", "launch_promo"):
+            campaign_mode = "full_marketing"
+        website_url = (payload.get("website_url") or "").strip()
+        site_recon = payload.get("site_recon") or {}
         client_budget = float(payload.get("client_budget_usd", payload.get("budget_usd", 0.0)))
         title = (payload.get("title") or f"{company_name} — {product_offering[:64]}").strip()
         platforms = payload.get("platforms") or ["x", "tiktok", "youtube", "linkedin", "instagram"]
@@ -319,11 +331,12 @@ class AgencyDB:
                 """
                 INSERT INTO deals (
                     id, title, partner_name, deal_summary, value_proposition,
-                    target_audience, tone, cta, campaign_timeline, pod_slot,
+                    target_audience, tone, cta, campaign_timeline, campaign_mode,
+                    website_url, site_recon_json, pod_slot,
                     platforms_json, budget_usd, status, ceo_notes,
                     meeting_summary, strategy_json, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'DRAFT', ?, '', '{}', ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'DRAFT', ?, '', '{}', ?, ?)
                 """,
                 (
                     deal_id,
@@ -335,6 +348,9 @@ class AgencyDB:
                     tone,
                     cta,
                     timeline,
+                    campaign_mode,
+                    website_url,
+                    json.dumps(site_recon),
                     json.dumps(platforms),
                     client_budget,
                     payload.get("ceo_notes", "").strip(),
@@ -342,13 +358,16 @@ class AgencyDB:
                     now,
                 ),
             )
+        mode_label = "Launch Promotion Sprint" if campaign_mode == "launch_promo" else "Full Marketing Agency"
         self.log_command(
             actor="CEO",
             command="CREATE_CLIENT_DEAL",
             deal_id=deal_id,
             detail=(
-                f"CEO onboarded client '{company_name}' ({product_offering[:60]}) | "
-                f"Client Budget: ${client_budget:,.0f} | Timeline: {timeline} (status: DRAFT — awaiting CEO launch order)."
+                f"CEO onboarded client '{company_name}' ({product_offering[:55]}) | Mode: {mode_label} | "
+                f"Budget: ${client_budget:,.0f} | Timeline: {timeline}"
+                + (f" | URL: {website_url}" if website_url else "")
+                + " (status: DRAFT)."
             ),
         )
         return self.get_deal(deal_id)  # type: ignore[return-value]
@@ -398,6 +417,8 @@ class AgencyDB:
                 mapped["platforms_json"] = json.dumps(v)
             elif k == "strategy":
                 mapped["strategy_json"] = json.dumps(v)
+            elif k == "site_recon":
+                mapped["site_recon_json"] = json.dumps(v)
             else:
                 mapped[k] = v
         mapped["updated_at"] = utc_now()

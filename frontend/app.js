@@ -9,6 +9,7 @@ const state = {
   activeDeal: null,
   meetingFilter: "all",
   selectedParallelIds: new Set(),
+  pendingRecon: null,
 };
 
 async function api(path, options = {}) {
@@ -48,7 +49,7 @@ function formatMoney(val) {
 function formatStatusBadge(status) {
   const map = {
     DRAFT: ["badge-draft", "DRAFT · IDLE"],
-    AGENT_WORKING: ["badge-working", "6 DEPTS WORKING"],
+    AGENT_WORKING: ["badge-working", "7 DEPTS WORKING"],
     IN_MEETING: ["badge-meeting", "IN DEAL MEETING"],
     ACTIVE: ["badge-active", "ACTIVE CAMPAIGN"],
     PAUSED: ["badge-paused", "PAUSED BY CEO"],
@@ -68,6 +69,7 @@ function formatStatusBadge(status) {
 
 function formatKindLabel(kind) {
   const labels = {
+    site_recon: "Live Website Recon & Age Audit",
     ops_timeline: "Ops & Timeline Plan",
     brand_creative: "Brand Naming & Creative",
     strategy_cro: "Strategy & CRO Funnel",
@@ -76,6 +78,9 @@ function formatKindLabel(kind) {
     video_promo: "9:16 Promo Video (MP4)",
     pr_press: "PR & Press Release",
     influencer_schedule: "Influencer Meeting Schedule",
+    launch_hype: "Launch Countdown & Product Hunt",
+    community_promo: "Reddit / Discord / Cross-Promo",
+    pr_podcast_affiliate: "Podcast Pitches & Promo Codes",
     geo_seo: "GEO (AI Search) & SEO",
     paid_email: "Paid Media & Email",
     analytics_ops: "Analytics KPI & Web Ops",
@@ -217,7 +222,7 @@ function renderPipeline() {
     container.innerHTML = `
       <div class="empty-state" style="grid-column: 1 / -1;">
         <h2>Your Independent AI Marketing Agency Is Standing By</h2>
-        <p>All 6 departments (18 AI agent roles) are idle at $0.00 cost. Enter 5 client details as CEO — or load 1 to 3 sample client companies — to launch a single or parallel Deal Meeting.</p>
+        <p>All 7 departments (23 AI agent roles) are idle at $0.00 cost. Paste a website URL for Agent SCOUT to scan — or enter 5 client details — to launch a single or parallel Deal Meeting.</p>
         <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" onclick="openDealModal()">+ Onboard Client Company</button>
           <button type="button" class="btn btn-secondary" onclick="seedDemoDeal()">Load 1 Sample Client</button>
@@ -235,8 +240,9 @@ function renderPipeline() {
       const checked = state.selectedParallelIds.has(deal.id) ? "checked" : "";
       const podTag = deal.pod_slot ? `<span class="pill pill-ink">POD ${deal.pod_slot}</span>` : "";
 
+      const isPromo = deal.campaign_mode === "launch_promo";
       const primaryAction = isDraft
-        ? `<button type="button" class="btn btn-primary btn-sm" onclick="prepareDealPitch('${deal.id}')">Launch All 6 Depts ($0)</button>`
+        ? `<button type="button" class="btn btn-primary btn-sm" onclick="prepareDealPitch('${deal.id}')">${isPromo ? "Launch Promo Sprint ($0)" : "Launch All 7 Depts ($0)"}</button>`
         : `<button type="button" class="btn btn-primary btn-sm" onclick="openMeeting('${deal.id}')">Open Deal Meeting (${c.total})</button>`;
 
       return `
@@ -251,6 +257,7 @@ function renderPipeline() {
           <p class="deal-summary-text">${esc(deal.company_overview)}</p>
           <div class="platform-pills">
             ${podTag}
+            <span class="pill">${isPromo ? "PROMO SPRINT" : "FULL AGENCY"}</span>
             <span class="pill">BUDGET: ${esc(formatMoney(deal.client_budget_usd))}</span>
             <span class="pill">TIME: ${esc(deal.campaign_timeline)}</span>
           </div>
@@ -326,7 +333,8 @@ async function loadMeetingRoom(explicitId) {
 
 function matchesMeetingFilter(item, filter) {
   if (filter === "all") return true;
-  if (filter === "strategy") return ["ops_timeline", "brand_creative", "strategy_cro"].includes(item.kind);
+  if (filter === "strategy") return ["site_recon", "ops_timeline", "brand_creative", "strategy_cro"].includes(item.kind);
+  if (filter === "promo_launch") return ["launch_hype", "community_promo", "pr_podcast_affiliate"].includes(item.kind);
   if (filter === "social") return ["social_thread", "social_post"].includes(item.kind);
   if (filter === "video") return item.kind === "video_promo";
   if (filter === "pr_influencer") return ["pr_press", "influencer_schedule"].includes(item.kind);
@@ -343,6 +351,8 @@ function renderMeetingRoom() {
   const filtered = deliverables.filter((d) => matchesMeetingFilter(d, state.meetingFilter));
   const c = deal.counts || { total: 0, approved: 0, pending: 0, published: 0 };
   const isTerminated = deal.status === "TERMINATED";
+  const isPromoSprint = deal.campaign_mode === "launch_promo";
+  const modePill = isPromoSprint ? "LAUNCH PROMO SPRINT" : "FULL 7-DEPT AGENCY";
 
   const dealSwitcher = state.deals
     .map(
@@ -355,13 +365,13 @@ function renderMeetingRoom() {
   if (deal.status === "DRAFT") {
     ceoButtons = `
       <button type="button" class="btn btn-primary" id="btn-prepare-pitch" onclick="prepareDealPitch('${deal.id}')">
-        Summon All 6 Departments &amp; Render MP4s ($0)
+        Summon ${isPromoSprint ? "Launch Promotion Squad" : "All 7 Departments"} &amp; Render MP4s ($0)
       </button>
     `;
   } else if (deal.status === "AGENT_WORKING") {
     ceoButtons = `
       <button type="button" class="btn btn-primary" id="btn-prepare-pitch" onclick="prepareDealPitch('${deal.id}')">
-        Retry / Run All 6 Departments ($0)
+        Retry / Run All 7 Departments ($0)
       </button>
     `;
   } else if (deal.status === "IN_MEETING") {
@@ -412,8 +422,8 @@ function renderMeetingRoom() {
   const deliverablesHtml = !deliverables.length
     ? `
       <div class="empty-state">
-        <h2>All 6 Departments Standing By for Your Command</h2>
-        <p>This client company is in <strong>DRAFT</strong>. Click the button above to assign a Client Pod and have your 18 AI agents build the social strategy, brand creative ideas, PR, influencer meeting schedule, GEO/SEO kit, paid/email plan, and 9:16 MP4 videos.</p>
+        <h2>All 7 Departments Standing By for Your Command</h2>
+        <p>This client company is in <strong>DRAFT</strong>. Click the button above to assign a Client Pod and have your 23 AI agents build the Website Recon audit, Promotion &amp; Launch kit, social strategy, brand ideas, PR, influencer schedule, GEO/SEO kit, and 9:16 MP4 videos.</p>
       </div>
     `
     : filtered.map((item) => renderDeliverableCard(deal, item, isTerminated)).join("");
@@ -426,9 +436,10 @@ function renderMeetingRoom() {
           <h1 class="meeting-deal-title">${esc(deal.company_name)} &mdash; ${esc(deal.product_offering)}</h1>
           <p style="margin:6px 0 0; color:var(--text-secondary); max-width:760px;">${esc(deal.company_overview)}</p>
           <div class="intake-chips">
+            <span class="pill pill-ink">${esc(modePill)}</span>
             <span class="pill">CLIENT BUDGET: ${esc(formatMoney(deal.client_budget_usd))}</span>
             <span class="pill">TIMEFRAME: ${esc(deal.campaign_timeline)}</span>
-            <span class="pill">AUDIENCE: ${esc((deal.target_audience || "").slice(0, 65))}</span>
+            ${deal.website_url ? `<span class="pill">URL: ${esc(deal.website_url)}</span>` : ""}
           </div>
         </div>
         <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
@@ -455,7 +466,8 @@ function renderMeetingRoom() {
         ? `
       <div class="filter-tabs">
         <button type="button" class="tab-btn ${state.meetingFilter === "all" ? "active" : ""}" onclick="setMeetingFilter('all')">All (${deliverables.length})</button>
-        <button type="button" class="tab-btn ${state.meetingFilter === "strategy" ? "active" : ""}" onclick="setMeetingFilter('strategy')">Strategy, Brand &amp; Ops</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "promo_launch" ? "active" : ""}" onclick="setMeetingFilter('promo_launch')">Promotion &amp; Launch Squad</button>
+        <button type="button" class="tab-btn ${state.meetingFilter === "strategy" ? "active" : ""}" onclick="setMeetingFilter('strategy')">Site Recon, Strategy &amp; Brand</button>
         <button type="button" class="tab-btn ${state.meetingFilter === "social" ? "active" : ""}" onclick="setMeetingFilter('social')">Social Posts</button>
         <button type="button" class="tab-btn ${state.meetingFilter === "video" ? "active" : ""}" onclick="setMeetingFilter('video')">Videos (MP4)</button>
         <button type="button" class="tab-btn ${state.meetingFilter === "pr_influencer" ? "active" : ""}" onclick="setMeetingFilter('pr_influencer')">PR &amp; Influencer Meetings</button>
@@ -915,15 +927,63 @@ async function loadConfig() {
     .join("");
 }
 
-// ---- Client Intake Modal ----
+// ---- Client Intake Modal & Agent SCOUT Website Scanner ----
 
 function openDealModal() {
+  state.pendingRecon = null;
+  document.getElementById("deal-website-url").value = "";
+  const banner = document.getElementById("recon-result-banner");
+  banner.classList.add("hidden");
+  banner.innerHTML = "";
   document.getElementById("deal-modal").classList.remove("hidden");
-  document.getElementById("deal-company").focus();
+  document.getElementById("deal-website-url").focus();
 }
 
 function closeDealModal() {
   document.getElementById("deal-modal").classList.add("hidden");
+}
+
+async function scanWebsiteWithScout() {
+  const urlInput = document.getElementById("deal-website-url");
+  const btn = document.getElementById("btn-scan-website");
+  const banner = document.getElementById("recon-result-banner");
+  const rawUrl = urlInput.value.trim();
+  if (!rawUrl) {
+    toast("Enter a website URL (e.g., https://example.com) for Agent SCOUT to scan.", "error");
+    return;
+  }
+  try {
+    btn.disabled = true;
+    btn.textContent = "SCOUT Scanning...";
+    const res = await api("/api/recon/scan", {
+      method: "POST",
+      body: JSON.stringify({ url: rawUrl }),
+    });
+    const recon = res.recon;
+    state.pendingRecon = recon;
+
+    // Auto-fill CEO form fields from live website recon
+    document.getElementById("deal-company").value = recon.company_name || "";
+    document.getElementById("deal-overview").value = recon.company_overview || "";
+    document.getElementById("deal-product").value = recon.product_offering || "";
+    if (recon.recommended_mode) {
+      document.getElementById("deal-mode").value = recon.recommended_mode;
+    }
+
+    banner.innerHTML = `
+      <strong>SCOUT Recon Complete:</strong> ${esc(recon.site_purpose)} &middot;
+      <strong>Domain Age:</strong> ${esc((recon.domain_age && recon.domain_age.age_label) || "Unavailable")} &middot;
+      <strong>GEO/SEO Score:</strong> ${esc(recon.geo_seo_score)}/100.
+      Auto-filled Company, Overview &amp; Product below — review and click <strong>Onboard Client</strong>.
+    `;
+    banner.classList.remove("hidden");
+    toast("Agent SCOUT scanned the website & auto-filled your client brief!", "success");
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Scan Website (SCOUT)";
+  }
 }
 
 // ---- Bootstrap ----
@@ -937,6 +997,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-new-deal-inline").addEventListener("click", openDealModal);
   document.getElementById("btn-close-modal").addEventListener("click", closeDealModal);
   document.getElementById("btn-cancel-modal").addEventListener("click", closeDealModal);
+  document.getElementById("btn-scan-website").addEventListener("click", scanWebsiteWithScout);
   document.getElementById("btn-seed-demo").addEventListener("click", seedDemoDeal);
   document.getElementById("btn-seed-parallel").addEventListener("click", seedParallelClients);
   document.getElementById("btn-select-all-drafts").addEventListener("click", selectAllDraftsForParallel);
@@ -949,19 +1010,24 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("new-deal-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const form = e.target;
+    const websiteUrl = document.getElementById("deal-website-url").value.trim();
     const payload = {
       company_name: form.company_name.value.trim(),
       company_overview: form.company_overview.value.trim(),
       product_offering: form.product_offering.value.trim(),
       client_budget_usd: Number(form.client_budget_usd.value || 0),
       campaign_timeline: form.campaign_timeline.value.trim() || "30 days",
+      campaign_mode: form.campaign_mode.value || "full_marketing",
+      website_url: websiteUrl,
+      site_recon: state.pendingRecon || {},
       ceo_notes: form.ceo_notes.value.trim(),
     };
     try {
       const res = await api("/api/deals", { method: "POST", body: JSON.stringify(payload) });
       form.reset();
+      state.pendingRecon = null;
       closeDealModal();
-      toast(`Onboarded '${payload.company_name}' in DRAFT. Summon all 6 departments when ready.`, "success");
+      toast(`Onboarded '${payload.company_name}' in DRAFT. Summon your agency when ready.`, "success");
       await refreshAll();
       openMeeting(res.deal.id);
     } catch (err) {

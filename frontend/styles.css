@@ -1127,6 +1127,34 @@ input:focus, textarea:focus, select:focus {
   max-width: 400px;
 }
 
+.recon-scanner-box {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 11px 13px;
+  margin-bottom: 12px;
+}
+
+.recon-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.recon-input-row input {
+  flex: 1;
+}
+
+.recon-result-banner {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-green-bg);
+  color: #0E4D32;
+  font-size: 0.79rem;
+  line-height: 1.45;
+}
+
 .toast.error { background: var(--accent-red); }
 .toast.success { background: var(--accent-green); }
 
